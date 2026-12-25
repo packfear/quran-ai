@@ -1,0 +1,714 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
+import 'package:record/record.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/core/utils/arabic_normalizer.dart';
+import 'package:quran_ai/data/models/quran_models.dart';
+import 'package:quran_ai/data/services/audio_player_service.dart';
+import 'package:quran_ai/state/app_state.dart';
+
+enum ReaderMode { read, reciteAi, hideMemorize, listen }
+
+class ReaderScreen extends StatefulWidget {
+  final Surah surah;
+  final int initialAyahNumber;
+  final ReaderMode initialMode;
+
+  const ReaderScreen({
+    super.key,
+    required this.surah,
+    this.initialAyahNumber = 1,
+    this.initialMode = ReaderMode.read,
+  });
+
+  @override
+  State<ReaderScreen> createState() => _ReaderScreenState();
+}
+
+class _ReaderScreenState extends State<ReaderScreen> {
+  late ReaderMode _mode;
+  late int _activeAyahIndex;
+
+  // Speech & Recording
+  final SpeechToText _speech = SpeechToText();
+  final AudioRecorder _recorder = AudioRecorder();
+  bool _speechAvailable = false;
+  bool _isListening = false;
+  String _liveTranscript = '';
+  String _aiSourceStatus = 'المحرك المحلي • دون إنترنت';
+  String? _recordingPath;
+
+  // Word alignment results per ayah index
+  final Map<int, List<WordAlignmentResult>> _alignments = {};
+
+  // Audio player
+  final AudioPlayerService _audioService = AudioPlayerService();
+  bool _isPlayingAudio = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _mode = widget.initialMode;
+    _activeAyahIndex =
+        (widget.initialAyahNumber - 1).clamp(0, widget.surah.ayahs.length - 1);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ayah = widget.surah.ayahs[_activeAyahIndex];
+      context.read<AppState>().updateLastRead(
+            surahId: widget.surah.id,
+            ayahNumber: ayah.numberInSurah,
+            page: ayah.page,
+          );
+      _initSpeech();
+    });
+
+    _audioService.currentIndexStream.listen((idx) {
+      if (idx != null && mounted && idx < widget.surah.ayahs.length) {
+        setState(() => _activeAyahIndex = idx);
+      }
+    });
+    _audioService.playerStateStream.listen((ps) {
+      if (mounted) {
+        setState(() {
+          _isPlayingAudio =
+              ps.playing && ps.processingState != ProcessingState.completed;
+        });
+      }
+    });
+  }
+
+  Future<void> _initSpeech() async {
+    try {
+      final available = await _speech.initialize(
+        onStatus: (status) {
+          if (status == 'done' || status == 'notListening') {
+            if (mounted && _isListening) {
+              _stopRecitation();
+            }
+          }
+        },
+        onError: (_) {},
+      );
+      if (mounted) setState(() => _speechAvailable = available);
+    } catch (_) {
+      // Speech plugin may be unavailable on non-Android test environments
+    }
+  }
+
+  @override
+  void dispose() {
+    _speech.stop();
+    _recorder.dispose();
+    _audioService.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggleListening() async {
+    if (_isListening) {
+      await _stopRecitation();
+    } else {
+      await _startRecitation();
+    }
+  }
+
+  Future<void> _startRecitation() async {
+    setState(() {
+      _isListening = true;
+      _liveTranscript = '';
+      _aiSourceStatus = 'جاري الاستماع...';
+    });
+
+    try {
+      if (await _recorder.hasPermission()) {
+        final dir = await getTemporaryDirectory();
+        _recordingPath = '${dir.path}/recitation_clip.wav';
+        await _recorder.start(
+          const RecordConfig(
+            encoder: AudioEncoder.wav,
+            sampleRate: 16000,
+            numChannels: 1,
+          ),
+          path: _recordingPath!,
+        );
+      }
+    } catch (_) {}
+
+    if (_speechAvailable) {
+      await _speech.listen(
+        listenOptions: SpeechListenOptions(
+          localeId: 'ar-SA',
+          partialResults: true,
+        ),
+        onResult: (res) {
+          if (!mounted) return;
+          setState(() {
+            _liveTranscript = res.recognizedWords;
+            _evaluateActiveAyah(res.recognizedWords, persistResult: false);
+          });
+        },
+      );
+    }
+  }
+
+  Future<void> _stopRecitation() async {
+    if (!_isListening) return;
+    setState(() => _isListening = false);
+
+    try {
+      await _speech.stop();
+    } catch (_) {}
+
+    Uint8List? audioBytes;
+    try {
+      final path = await _recorder.stop();
+      if (path != null && File(path).existsSync()) {
+        audioBytes = await File(path).readAsBytes();
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    final state = context.read<AppState>();
+    final result = await state.aiService.transcribeWithTarteelOrFallback(
+      audioBytes: audioBytes,
+      localTranscriptFallback: _liveTranscript,
+      huggingFaceToken: state.huggingFaceToken,
+      mode: state.aiEngineMode,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _aiSourceStatus = result.sourceLabel;
+      if (result.text.isNotEmpty) {
+        _liveTranscript = result.text;
+      }
+    });
+
+    if (_liveTranscript.isNotEmpty) {
+      await _evaluateActiveAyah(_liveTranscript, persistResult: true);
+    }
+  }
+
+  Future<void> _evaluateActiveAyah(
+    String spokenText, {
+    required bool persistResult,
+  }) async {
+    final state = context.read<AppState>();
+    final ayah = widget.surah.ayahs[_activeAyahIndex];
+    final aligned = state.aiService.evaluateRecitation(
+      expectedUthmaniText: ayah.text,
+      spokenText: spokenText,
+    );
+
+    setState(() {
+      _alignments[_activeAyahIndex] = aligned;
+    });
+
+    if (persistResult) {
+      var correct = 0;
+      final newMistakes = <MistakeRecord>[];
+      for (final w in aligned) {
+        if (w.status == WordMatchStatus.correct) {
+          correct++;
+        } else if (w.status == WordMatchStatus.wrong ||
+            w.status == WordMatchStatus.missed) {
+          newMistakes.add(
+            MistakeRecord(
+              id: '${widget.surah.id}:${ayah.numberInSurah}:${w.index}:${DateTime.now().millisecondsSinceEpoch}',
+              surahId: widget.surah.id,
+              surahName: widget.surah.name,
+              ayahNumber: ayah.numberInSurah,
+              expectedWord: w.expectedWord,
+              spokenWord: w.spokenWord,
+              type: w.status == WordMatchStatus.missed
+                  ? MistakeType.missedWord
+                  : MistakeType.wrongWord,
+              createdAt: DateTime.now(),
+            ),
+          );
+        }
+      }
+
+      await state.recordRecitationSession(
+        correctWords: correct,
+        totalWords: aligned.length,
+        newMistakes: newMistakes,
+      );
+      await state.updateLastRead(
+        surahId: widget.surah.id,
+        ayahNumber: ayah.numberInSurah,
+        page: ayah.page,
+      );
+    }
+  }
+
+  void _showSimulationDialog() {
+    final ayah = widget.surah.ayahs[_activeAyahIndex];
+    final controller = TextEditingController(
+      text: ArabicNormalizer.normalize(ayah.text),
+    );
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('تجربة التسميع والمطابقة'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'عدّل النص أو احذف كلمة لمحاكاة التسميع واختبار كشف الأخطاء:',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              maxLines: 3,
+              decoration: const InputDecoration(hintText: 'اكتب التلاوة...'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final text = controller.text;
+              Navigator.pop(ctx);
+              setState(() {
+                _liveTranscript = text;
+                _aiSourceStatus = 'محاكاة مطابقة قرآنية ذكية';
+              });
+              _evaluateActiveAyah(text, persistResult: true);
+            },
+            child: const Text('تحقق من التلاوة'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final reciter = state.currentReciter;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.surah.name),
+            Text(
+              '${widget.surah.typeArabic} • ${widget.surah.ayahs.length} آية • ص ${widget.surah.ayahs[_activeAyahIndex].page}',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.normal,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            onPressed: _showSimulationDialog,
+            icon: const Icon(Icons.auto_fix_high_rounded),
+            tooltip: 'تجربة التسميع بدون ميكروفون',
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Mode Switcher Bar
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                _ModeChip(
+                  label: 'قراءة',
+                  icon: Icons.menu_book_rounded,
+                  selected: _mode == ReaderMode.read,
+                  onTap: () => setState(() => _mode = ReaderMode.read),
+                ),
+                const SizedBox(width: 8),
+                _ModeChip(
+                  label: 'تسميع AI',
+                  icon: Icons.mic_rounded,
+                  selected: _mode == ReaderMode.reciteAi,
+                  onTap: () => setState(() => _mode = ReaderMode.reciteAi),
+                ),
+                const SizedBox(width: 8),
+                _ModeChip(
+                  label: 'اختبار الحفظ',
+                  icon: Icons.visibility_off_rounded,
+                  selected: _mode == ReaderMode.hideMemorize,
+                  onTap: () => setState(() => _mode = ReaderMode.hideMemorize),
+                ),
+                const SizedBox(width: 8),
+                _ModeChip(
+                  label: 'استماع',
+                  icon: Icons.headphones_rounded,
+                  selected: _mode == ReaderMode.listen,
+                  onTap: () => setState(() => _mode = ReaderMode.listen),
+                ),
+              ],
+            ),
+          ),
+
+          // Ayah List
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+              itemCount: widget.surah.ayahs.length,
+              itemBuilder: (context, index) {
+                final ayah = widget.surah.ayahs[index];
+                final isActive = index == _activeAyahIndex;
+                final isBookmarked =
+                    state.isBookmarked(widget.surah.id, ayah.numberInSurah);
+                final alignment = _alignments[index];
+
+                return GestureDetector(
+                  onTap: () {
+                    setState(() => _activeAyahIndex = index);
+                    state.updateLastRead(
+                      surahId: widget.surah.id,
+                      ayahNumber: ayah.numberInSurah,
+                      page: ayah.page,
+                    );
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: isActive
+                          ? AppColors.heroEmerald.withValues(alpha: 0.35)
+                          : AppColors.surface,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isActive ? AppColors.mint : AppColors.border,
+                        width: isActive ? 1.4 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceElevated,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                'الآية ${ayah.numberInSurah}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.mint,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => state.toggleBookmark(
+                                    surah: widget.surah,
+                                    ayah: ayah,
+                                  ),
+                                  icon: Icon(
+                                    isBookmarked
+                                        ? Icons.bookmark_rounded
+                                        : Icons.bookmark_border_rounded,
+                                    color: isBookmarked
+                                        ? AppColors.gold
+                                        : AppColors.textMuted,
+                                    size: 20,
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () {
+                                    setState(() => _activeAyahIndex = index);
+                                    _audioService.playSurahFromAyah(
+                                      reciter: reciter,
+                                      surah: widget.surah,
+                                      startAyahIndex: index,
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.play_circle_outline_rounded,
+                                    color: AppColors.gold,
+                                    size: 22,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        _buildAyahText(
+                          ayah: ayah,
+                          fontSize: state.quranFontSize,
+                          alignment: alignment,
+                          hideUnrevealed: _mode == ReaderMode.hideMemorize,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      bottomSheet: _buildBottomActionBar(context, state, reciter),
+    );
+  }
+
+  Widget _buildAyahText({
+    required Ayah ayah,
+    required double fontSize,
+    required List<WordAlignmentResult>? alignment,
+    required bool hideUnrevealed,
+  }) {
+    final words = ArabicNormalizer.splitWords(ayah.text);
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: List.generate(words.length, (i) {
+        final wordResult =
+            alignment != null && i < alignment.length ? alignment[i] : null;
+
+        Color color = AppColors.textPrimary;
+        Color? bgColor;
+        var isHidden = false;
+
+        if (wordResult != null) {
+          switch (wordResult.status) {
+            case WordMatchStatus.correct:
+              color = AppColors.mint;
+              break;
+            case WordMatchStatus.wrong:
+              color = AppColors.error;
+              bgColor = AppColors.errorDim;
+              break;
+            case WordMatchStatus.missed:
+              color = AppColors.gold;
+              bgColor = AppColors.goldDim;
+              break;
+            case WordMatchStatus.pending:
+              if (hideUnrevealed) isHidden = true;
+              break;
+          }
+        } else if (hideUnrevealed) {
+          isHidden = true;
+        }
+
+        if (isHidden) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceElevated,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '••••',
+              style: AppTheme.quranTextStyle(
+                fontSize: fontSize,
+                color: AppColors.textMuted,
+              ),
+            ),
+          );
+        }
+
+        return Container(
+          padding: bgColor != null
+              ? const EdgeInsets.symmetric(horizontal: 4, vertical: 1)
+              : EdgeInsets.zero,
+          decoration: bgColor != null
+              ? BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(6),
+                )
+              : null,
+          child: Text(
+            words[i],
+            style: AppTheme.quranTextStyle(fontSize: fontSize, color: color),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildBottomActionBar(
+    BuildContext context,
+    AppState state,
+    Reciter reciter,
+  ) {
+    if (_mode == ReaderMode.listen) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    reciter.nameAr,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                  Text(
+                    'الآية ${_activeAyahIndex + 1} من ${widget.surah.ayahs.length}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton.filled(
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.gold,
+                foregroundColor: AppColors.background,
+              ),
+              onPressed: () {
+                if (_isPlayingAudio) {
+                  _audioService.pause();
+                } else {
+                  _audioService.playSurahFromAyah(
+                    reciter: reciter,
+                    surah: widget.surah,
+                    startAyahIndex: _activeAyahIndex,
+                  );
+                }
+              },
+              icon: Icon(
+                _isPlayingAudio ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                size: 28,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _aiSourceStatus,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.mint,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _liveTranscript.isNotEmpty
+                      ? _liveTranscript
+                      : 'اضغط على الميكروفون وابدأ التلاوة للآية ${_activeAyahIndex + 1}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          FloatingActionButton.extended(
+            onPressed: _toggleListening,
+            backgroundColor: _isListening ? AppColors.error : AppColors.mint,
+            foregroundColor: AppColors.background,
+            icon: Icon(_isListening ? Icons.stop_rounded : Icons.mic_rounded),
+            label: Text(
+              _isListening ? 'إيقاف' : 'تسميع',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ModeChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: 16,
+            color: selected ? AppColors.background : AppColors.textSecondary,
+          ),
+          const SizedBox(width: 6),
+          Text(label),
+        ],
+      ),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      selectedColor: AppColors.mint,
+      backgroundColor: AppColors.surface,
+      labelStyle: TextStyle(
+        color: selected ? AppColors.background : AppColors.textPrimary,
+        fontWeight: FontWeight.w700,
+        fontSize: 13,
+      ),
+      side: BorderSide(
+        color: selected ? AppColors.mint : AppColors.border,
+      ),
+    );
+  }
+}

@@ -1,0 +1,293 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:quran_ai/data/models/quran_models.dart';
+import 'package:quran_ai/data/repositories/quran_repository.dart';
+import 'package:quran_ai/data/services/hybrid_ai_service.dart';
+
+class AppState extends ChangeNotifier {
+  final QuranRepository repository;
+  final HybridTarteelAiService aiService;
+
+  bool isInitialized = false;
+
+  // Reading / Wird state (defaults match reference screenshots: Al-Baqarah, Ayah 1, Page 2)
+  int lastSurahId = 2;
+  int lastAyahNumber = 1;
+  int lastPage = 2;
+
+  // Progress & Journey stats
+  int currentStreak = 1;
+  int bestStreak = 1;
+  int dailyGoalMinutes = 10;
+  int todayMinutes = 4;
+  int weeklyAyahsCount = 10;
+  int totalMinutes = 4;
+  int activeDaysCount = 1;
+  int correctWordsCount = 45;
+  int totalAttemptedWords = 45;
+
+  /// ISO date (yyyy-MM-dd) -> minutes recited
+  Map<String, int> dailyActivityMinutes = {};
+
+  // Preferences
+  String selectedReciterId = 'husary';
+  double quranFontSize = 25.0;
+  AiEngineMode aiEngineMode = AiEngineMode.hybridTarteel;
+  String huggingFaceToken = '';
+
+  // Mistakes & Bookmarks
+  List<MistakeRecord> mistakes = [];
+  List<BookmarkItem> bookmarks = [];
+
+  AppState({
+    required this.repository,
+    HybridTarteelAiService? aiService,
+  }) : aiService = aiService ?? HybridTarteelAiService();
+
+  double get accuracyPercent {
+    if (totalAttemptedWords == 0) return 100.0;
+    return ((correctWordsCount / totalAttemptedWords) * 100).clamp(0.0, 100.0);
+  }
+
+  int get wrongWordsCount =>
+      mistakes.where((m) => m.type == MistakeType.wrongWord).length;
+
+  int get missedWordsCount =>
+      mistakes.where((m) => m.type == MistakeType.missedWord).length;
+
+  int get mistakeAyahsCount {
+    return mistakes.map((m) => '${m.surahId}:${m.ayahNumber}').toSet().length;
+  }
+
+  Reciter get currentReciter {
+    if (repository.reciters.isEmpty) {
+      return const Reciter(
+        id: 'husary',
+        nameAr: 'محمود خليل الحصري',
+        nameEn: 'Mahmoud Khalil Al-Husary',
+        style: 'مرتل • حفص عن عاصم',
+        baseUrl: 'https://everyayah.com/data/Husary_128kbps/',
+      );
+    }
+    return repository.reciters.firstWhere(
+      (r) => r.id == selectedReciterId,
+      orElse: () => repository.reciters.first,
+    );
+  }
+
+  Surah? get lastSurah => repository.getSurah(lastSurahId);
+
+  Future<void> initialize({bool skipAssetLoad = false}) async {
+    if (!skipAssetLoad) {
+      await repository.loadAll();
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    lastSurahId = prefs.getInt('lastSurahId') ?? 2;
+    lastAyahNumber = prefs.getInt('lastAyahNumber') ?? 1;
+    lastPage = prefs.getInt('lastPage') ?? 2;
+
+    currentStreak = prefs.getInt('currentStreak') ?? 1;
+    bestStreak = prefs.getInt('bestStreak') ?? 1;
+    dailyGoalMinutes = prefs.getInt('dailyGoalMinutes') ?? 10;
+    todayMinutes = prefs.getInt('todayMinutes') ?? 4;
+    weeklyAyahsCount = prefs.getInt('weeklyAyahsCount') ?? 10;
+    totalMinutes = prefs.getInt('totalMinutes') ?? 4;
+    activeDaysCount = prefs.getInt('activeDaysCount') ?? 1;
+    correctWordsCount = prefs.getInt('correctWordsCount') ?? 45;
+    totalAttemptedWords = prefs.getInt('totalAttemptedWords') ?? 45;
+
+    selectedReciterId = prefs.getString('selectedReciterId') ?? 'husary';
+    quranFontSize = prefs.getDouble('quranFontSize') ?? 25.0;
+    huggingFaceToken = prefs.getString('huggingFaceToken') ?? '';
+    final modeIdx = prefs.getInt('aiEngineMode') ?? 1;
+    aiEngineMode = modeIdx == 0
+        ? AiEngineMode.localOffline
+        : AiEngineMode.hybridTarteel;
+
+    final activityStr = prefs.getString('dailyActivityMinutes');
+    if (activityStr != null) {
+      final decoded = jsonDecode(activityStr) as Map<String, dynamic>;
+      dailyActivityMinutes =
+          decoded.map((k, v) => MapEntry(k, (v as num).toInt()));
+    } else {
+      dailyActivityMinutes[_dateKey(DateTime.now())] = todayMinutes;
+    }
+
+    final mistakesStr = prefs.getString('mistakes');
+    if (mistakesStr != null) {
+      final list = jsonDecode(mistakesStr) as List<dynamic>;
+      mistakes = list
+          .map((e) => MistakeRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+
+    final bookmarksStr = prefs.getString('bookmarks');
+    if (bookmarksStr != null) {
+      final list = jsonDecode(bookmarksStr) as List<dynamic>;
+      bookmarks = list
+          .map((e) => BookmarkItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+
+    isInitialized = true;
+    notifyListeners();
+  }
+
+  String _dateKey(DateTime dt) {
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  Future<void> updateLastRead({
+    required int surahId,
+    required int ayahNumber,
+    required int page,
+  }) async {
+    lastSurahId = surahId;
+    lastAyahNumber = ayahNumber;
+    lastPage = page;
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('lastSurahId', surahId);
+    await prefs.setInt('lastAyahNumber', ayahNumber);
+    await prefs.setInt('lastPage', page);
+  }
+
+  Future<void> recordRecitationSession({
+    required int correctWords,
+    required int totalWords,
+    required List<MistakeRecord> newMistakes,
+    int ayahsCompleted = 1,
+    int minutesSpent = 1,
+  }) async {
+    correctWordsCount += correctWords;
+    totalAttemptedWords += totalWords;
+    weeklyAyahsCount += ayahsCompleted;
+    todayMinutes += minutesSpent;
+    totalMinutes += minutesSpent;
+
+    final todayKey = _dateKey(DateTime.now());
+    final hadToday = dailyActivityMinutes.containsKey(todayKey) &&
+        (dailyActivityMinutes[todayKey] ?? 0) > 0;
+    dailyActivityMinutes[todayKey] =
+        (dailyActivityMinutes[todayKey] ?? 0) + minutesSpent;
+    if (!hadToday) {
+      activeDaysCount += 1;
+      currentStreak += 1;
+      if (currentStreak > bestStreak) {
+        bestStreak = currentStreak;
+      }
+    }
+
+    for (final m in newMistakes) {
+      final exists = mistakes.any((existing) =>
+          existing.surahId == m.surahId &&
+          existing.ayahNumber == m.ayahNumber &&
+          existing.expectedWord == m.expectedWord &&
+          existing.type == m.type);
+      if (!exists) {
+        mistakes.insert(0, m);
+      }
+    }
+
+    notifyListeners();
+    await _persistStats();
+  }
+
+  Future<void> resolveMistake(String id) async {
+    mistakes.removeWhere((m) => m.id == id);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'mistakes',
+      jsonEncode(mistakes.map((m) => m.toJson()).toList()),
+    );
+  }
+
+  Future<void> toggleBookmark({
+    required Surah surah,
+    required Ayah ayah,
+  }) async {
+    final existingIdx = bookmarks.indexWhere(
+      (b) => b.surahId == surah.id && b.ayahNumber == ayah.numberInSurah,
+    );
+    if (existingIdx >= 0) {
+      bookmarks.removeAt(existingIdx);
+    } else {
+      bookmarks.insert(
+        0,
+        BookmarkItem(
+          surahId: surah.id,
+          surahName: surah.name,
+          ayahNumber: ayah.numberInSurah,
+          page: ayah.page,
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'bookmarks',
+      jsonEncode(bookmarks.map((b) => b.toJson()).toList()),
+    );
+  }
+
+  bool isBookmarked(int surahId, int ayahNumber) {
+    return bookmarks.any(
+      (b) => b.surahId == surahId && b.ayahNumber == ayahNumber,
+    );
+  }
+
+  Future<void> setReciter(String reciterId) async {
+    selectedReciterId = reciterId;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('selectedReciterId', reciterId);
+  }
+
+  Future<void> updateSettings({
+    int? dailyGoal,
+    double? fontSize,
+    AiEngineMode? engineMode,
+    String? hfToken,
+  }) async {
+    if (dailyGoal != null) dailyGoalMinutes = dailyGoal;
+    if (fontSize != null) quranFontSize = fontSize;
+    if (engineMode != null) aiEngineMode = engineMode;
+    if (hfToken != null) huggingFaceToken = hfToken;
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('dailyGoalMinutes', dailyGoalMinutes);
+    await prefs.setDouble('quranFontSize', quranFontSize);
+    await prefs.setInt(
+        'aiEngineMode', aiEngineMode == AiEngineMode.localOffline ? 0 : 1);
+    await prefs.setString('huggingFaceToken', huggingFaceToken);
+  }
+
+  Future<void> _persistStats() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('currentStreak', currentStreak);
+    await prefs.setInt('bestStreak', bestStreak);
+    await prefs.setInt('todayMinutes', todayMinutes);
+    await prefs.setInt('weeklyAyahsCount', weeklyAyahsCount);
+    await prefs.setInt('totalMinutes', totalMinutes);
+    await prefs.setInt('activeDaysCount', activeDaysCount);
+    await prefs.setInt('correctWordsCount', correctWordsCount);
+    await prefs.setInt('totalAttemptedWords', totalAttemptedWords);
+    await prefs.setString(
+      'dailyActivityMinutes',
+      jsonEncode(dailyActivityMinutes),
+    );
+    await prefs.setString(
+      'mistakes',
+      jsonEncode(mistakes.map((m) => m.toJson()).toList()),
+    );
+  }
+}
