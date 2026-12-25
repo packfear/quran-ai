@@ -161,20 +161,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 RadioListTile<MushafDisplayMode>(
                   contentPadding: EdgeInsets.zero,
-                  value: MushafDisplayMode.paperMadani,
+                  value: MushafDisplayMode.paperContinuous,
                   groupValue: state.mushafDisplayMode,
                   activeColor: AppColors.mint,
-                  title: const Text('مصحف ورقي متصل (مصحف المدينة)'),
+                  title: const Text('مصحف ورقي متصل (مع فواصل الصفحات)'),
                   onChanged: (v) {
                     if (v != null) state.setMushafDisplayMode(v);
                   },
                 ),
                 RadioListTile<MushafDisplayMode>(
                   contentPadding: EdgeInsets.zero,
-                  value: MushafDisplayMode.paperIndoPak,
+                  value: MushafDisplayMode.paperPaged,
                   groupValue: state.mushafDisplayMode,
                   activeColor: AppColors.mint,
-                  title: const Text('مصحف Indo-Pak Script'),
+                  title: const Text('مصحف ورقي (كل صفحة على حدة 1–604)'),
                   onChanged: (v) {
                     if (v != null) state.setMushafDisplayMode(v);
                   },

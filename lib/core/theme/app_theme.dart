@@ -14,6 +14,8 @@ class AppColors {
   static const mintDim = Color(0xFF234736);
   static const gold = Color(0xFFE2B96F);
   static const goldDim = Color(0xFF2B281E);
+  static const warningYellow = Color(0xFFFFD54F);
+  static const warningYellowDim = Color(0xFF332B14);
   static const error = Color(0xFFE57373);
   static const errorDim = Color(0xFF2D1E1E);
 
@@ -86,14 +88,6 @@ class AppTheme {
     return GoogleFonts.amiriQuran(
       fontSize: fontSize,
       height: 2.0,
-      color: color ?? AppColors.textPrimary,
-    );
-  }
-
-  static TextStyle indoPakTextStyle({double fontSize = 26, Color? color}) {
-    return GoogleFonts.scheherazadeNew(
-      fontSize: fontSize,
-      height: 1.95,
       color: color ?? AppColors.textPrimary,
     );
   }

@@ -50,6 +50,28 @@ void main() {
       );
       expect(wrongRes[2].status, WordMatchStatus.wrong);
     });
+
+    test('continuously aligns across multiple consecutive ayahs', () {
+      const ayahs = [
+        'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+        'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ',
+      ];
+      final multi = RecitationAligner.alignAcrossAyahs(
+        ayahTexts: ayahs,
+        startAyahIndex: 0,
+        spokenText: 'بسم الله الرحمن الرحيم الحمد لله رب العالمين',
+      );
+      expect(multi.alignments.length, 2);
+      expect(multi.activeAyahIndex, 1);
+      expect(
+        multi.alignments[0]!.every((w) => w.status == WordMatchStatus.correct),
+        isTrue,
+      );
+      expect(
+        multi.alignments[1]!.every((w) => w.status == WordMatchStatus.correct),
+        isTrue,
+      );
+    });
   });
 
   group('MutashabihatService', () {
@@ -158,18 +180,18 @@ void main() {
             baseUrl: 'https://everyayah.com/data/Husary_128kbps/',
           ),
         ],
-        indoPakVerses: const {
-          '2:1': 'الٓمّٓۚ‏',
-        },
       );
+
+      expect(repo.getAyahsForPage(2).length, 1);
 
       final appState = AppState(repository: repo);
       await appState.initialize(skipAssetLoad: true);
 
       expect(appState.mushafDisplayMode, MushafDisplayMode.cards);
-      await appState.setMushafDisplayMode(MushafDisplayMode.paperIndoPak);
-      expect(appState.mushafDisplayMode, MushafDisplayMode.paperIndoPak);
-      expect(repo.getIndoPakText(2, 1), 'الٓمّٓۚ‏');
+      await appState.setMushafDisplayMode(MushafDisplayMode.paperContinuous);
+      expect(appState.mushafDisplayMode, MushafDisplayMode.paperContinuous);
+      await appState.setMushafDisplayMode(MushafDisplayMode.paperPaged);
+      expect(appState.mushafDisplayMode, MushafDisplayMode.paperPaged);
       await appState.setMushafDisplayMode(MushafDisplayMode.cards);
 
       await tester.pumpWidget(QuranAiApp(appState: appState));

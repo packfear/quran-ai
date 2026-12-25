@@ -7,8 +7,8 @@ import 'package:quran_ai/data/services/hybrid_ai_service.dart';
 
 enum MushafDisplayMode {
   cards,
-  paperMadani,
-  paperIndoPak,
+  paperContinuous,
+  paperPaged,
 }
 
 class AppState extends ChangeNotifier {
@@ -110,9 +110,6 @@ class AppState extends ChangeNotifier {
     final mushafIdx = prefs.getInt('mushafDisplayMode') ?? 0;
     mushafDisplayMode = MushafDisplayMode
         .values[mushafIdx.clamp(0, MushafDisplayMode.values.length - 1)];
-    if (!skipAssetLoad && mushafDisplayMode == MushafDisplayMode.paperIndoPak) {
-      await repository.loadIndoPak();
-    }
     huggingFaceToken = prefs.getString('huggingFaceToken') ?? '';
     final modeIdx = prefs.getInt('aiEngineMode') ?? 1;
     aiEngineMode = modeIdx == 0
@@ -265,10 +262,6 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setMushafDisplayMode(MushafDisplayMode mode) async {
-    if (mode == MushafDisplayMode.paperIndoPak &&
-        !repository.isIndoPakLoaded) {
-      await repository.loadIndoPak();
-    }
     mushafDisplayMode = mode;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();

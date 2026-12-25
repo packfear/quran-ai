@@ -160,4 +160,110 @@ class RecitationAligner {
 
     return results;
   }
+
+  /// Continuously aligns [spokenText] across multiple consecutive [ayahTexts]
+  /// starting at [startAyahIndex]. Returns per-ayah alignments and the
+  /// updated active ayah index.
+  static MultiAyahAlignmentResult alignAcrossAyahs({
+    required List<String> ayahTexts,
+    required int startAyahIndex,
+    required String spokenText,
+  }) {
+    final spokenWords = ArabicNormalizer.splitWords(
+      ArabicNormalizer.normalize(spokenText),
+    );
+    final perAyah = <int, List<WordAlignmentResult>>{};
+    var spokenCursor = 0;
+    var activeIndex = startAyahIndex;
+
+    for (var offset = 0;
+        startAyahIndex + offset < ayahTexts.length;
+        offset++) {
+      final ayahIdx = startAyahIndex + offset;
+      final expectedWords = ArabicNormalizer.splitWords(ayahTexts[ayahIdx]);
+      if (spokenCursor >= spokenWords.length) break;
+
+      final ayahResults = <WordAlignmentResult>[];
+      var completedAyah = true;
+
+      for (var i = 0; i < expectedWords.length; i++) {
+        final expected = expectedWords[i];
+        if (spokenCursor >= spokenWords.length) {
+          ayahResults.add(WordAlignmentResult(
+            index: i,
+            expectedWord: expected,
+            status: WordMatchStatus.pending,
+          ));
+          completedAyah = false;
+          continue;
+        }
+
+        final spoken = spokenWords[spokenCursor];
+        final sim = ArabicNormalizer.similarity(expected, spoken);
+
+        if (sim >= 0.65) {
+          ayahResults.add(WordAlignmentResult(
+            index: i,
+            expectedWord: expected,
+            spokenWord: spoken,
+            status: WordMatchStatus.correct,
+          ));
+          spokenCursor++;
+        } else {
+          var skippedMatchIndex = -1;
+          for (var look = 1;
+              look <= 2 && i + look < expectedWords.length;
+              look++) {
+            if (ArabicNormalizer.similarity(expectedWords[i + look], spoken) >=
+                0.7) {
+              skippedMatchIndex = i + look;
+              break;
+            }
+          }
+
+          if (skippedMatchIndex != -1) {
+            ayahResults.add(WordAlignmentResult(
+              index: i,
+              expectedWord: expected,
+              status: WordMatchStatus.missed,
+            ));
+          } else {
+            ayahResults.add(WordAlignmentResult(
+              index: i,
+              expectedWord: expected,
+              spokenWord: spoken,
+              status: WordMatchStatus.wrong,
+            ));
+            spokenCursor++;
+          }
+        }
+      }
+
+      perAyah[ayahIdx] = ayahResults;
+      activeIndex = ayahIdx;
+
+      if (completedAyah &&
+          spokenCursor < spokenWords.length &&
+          ayahIdx + 1 < ayahTexts.length) {
+        activeIndex = ayahIdx + 1;
+      } else if (!completedAyah) {
+        break;
+      }
+    }
+
+    return MultiAyahAlignmentResult(
+      alignments: perAyah,
+      activeAyahIndex: activeIndex,
+    );
+  }
+}
+
+class MultiAyahAlignmentResult {
+  final Map<int, List<WordAlignmentResult>> alignments;
+  final int activeAyahIndex;
+
+  const MultiAyahAlignmentResult({
+    required this.alignments,
+    required this.activeAyahIndex,
+  });
 }
