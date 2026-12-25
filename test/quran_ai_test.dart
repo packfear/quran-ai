@@ -158,10 +158,19 @@ void main() {
             baseUrl: 'https://everyayah.com/data/Husary_128kbps/',
           ),
         ],
+        indoPakVerses: const {
+          '2:1': 'الٓمّٓۚ‏',
+        },
       );
 
       final appState = AppState(repository: repo);
       await appState.initialize(skipAssetLoad: true);
+
+      expect(appState.mushafDisplayMode, MushafDisplayMode.cards);
+      await appState.setMushafDisplayMode(MushafDisplayMode.paperIndoPak);
+      expect(appState.mushafDisplayMode, MushafDisplayMode.paperIndoPak);
+      expect(repo.getIndoPakText(2, 1), 'الٓمّٓۚ‏');
+      await appState.setMushafDisplayMode(MushafDisplayMode.cards);
 
       await tester.pumpWidget(QuranAiApp(appState: appState));
       await tester.pumpAndSettle();

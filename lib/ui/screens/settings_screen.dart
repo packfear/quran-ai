@@ -144,6 +144,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   activeColor: AppColors.mint,
                   onChanged: (v) => state.updateSettings(fontSize: v),
                 ),
+                const Divider(color: AppColors.border, height: 24),
+                const Text(
+                  'نمط عرض المصحف',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                RadioListTile<MushafDisplayMode>(
+                  contentPadding: EdgeInsets.zero,
+                  value: MushafDisplayMode.cards,
+                  groupValue: state.mushafDisplayMode,
+                  activeColor: AppColors.mint,
+                  title: const Text('بطاقات الآيات (العرض الافتراضي)'),
+                  onChanged: (v) {
+                    if (v != null) state.setMushafDisplayMode(v);
+                  },
+                ),
+                RadioListTile<MushafDisplayMode>(
+                  contentPadding: EdgeInsets.zero,
+                  value: MushafDisplayMode.paperMadani,
+                  groupValue: state.mushafDisplayMode,
+                  activeColor: AppColors.mint,
+                  title: const Text('مصحف ورقي متصل (مصحف المدينة)'),
+                  onChanged: (v) {
+                    if (v != null) state.setMushafDisplayMode(v);
+                  },
+                ),
+                RadioListTile<MushafDisplayMode>(
+                  contentPadding: EdgeInsets.zero,
+                  value: MushafDisplayMode.paperIndoPak,
+                  groupValue: state.mushafDisplayMode,
+                  activeColor: AppColors.mint,
+                  title: const Text('مصحف Indo-Pak Script'),
+                  onChanged: (v) {
+                    if (v != null) state.setMushafDisplayMode(v);
+                  },
+                ),
               ],
             ),
           ),

@@ -5,6 +5,12 @@ import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/hybrid_ai_service.dart';
 
+enum MushafDisplayMode {
+  cards,
+  paperMadani,
+  paperIndoPak,
+}
+
 class AppState extends ChangeNotifier {
   final QuranRepository repository;
   final HybridTarteelAiService aiService;
@@ -33,6 +39,7 @@ class AppState extends ChangeNotifier {
   // Preferences
   String selectedReciterId = 'husary';
   double quranFontSize = 25.0;
+  MushafDisplayMode mushafDisplayMode = MushafDisplayMode.cards;
   AiEngineMode aiEngineMode = AiEngineMode.hybridTarteel;
   String huggingFaceToken = '';
 
@@ -100,6 +107,12 @@ class AppState extends ChangeNotifier {
 
     selectedReciterId = prefs.getString('selectedReciterId') ?? 'husary';
     quranFontSize = prefs.getDouble('quranFontSize') ?? 25.0;
+    final mushafIdx = prefs.getInt('mushafDisplayMode') ?? 0;
+    mushafDisplayMode = MushafDisplayMode
+        .values[mushafIdx.clamp(0, MushafDisplayMode.values.length - 1)];
+    if (!skipAssetLoad && mushafDisplayMode == MushafDisplayMode.paperIndoPak) {
+      await repository.loadIndoPak();
+    }
     huggingFaceToken = prefs.getString('huggingFaceToken') ?? '';
     final modeIdx = prefs.getInt('aiEngineMode') ?? 1;
     aiEngineMode = modeIdx == 0
@@ -249,6 +262,17 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('selectedReciterId', reciterId);
+  }
+
+  Future<void> setMushafDisplayMode(MushafDisplayMode mode) async {
+    if (mode == MushafDisplayMode.paperIndoPak &&
+        !repository.isIndoPakLoaded) {
+      await repository.loadIndoPak();
+    }
+    mushafDisplayMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('mushafDisplayMode', mode.index);
   }
 
   Future<void> updateSettings({

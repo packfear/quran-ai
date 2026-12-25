@@ -89,4 +89,12 @@ class AppTheme {
       color: color ?? AppColors.textPrimary,
     );
   }
+
+  static TextStyle indoPakTextStyle({double fontSize = 26, Color? color}) {
+    return GoogleFonts.scheherazadeNew(
+      fontSize: fontSize,
+      height: 1.95,
+      color: color ?? AppColors.textPrimary,
+    );
+  }
 }

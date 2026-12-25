@@ -13,9 +13,12 @@ class AyahSearchResult {
 class QuranRepository {
   List<Surah> _surahs = [];
   List<Reciter> _reciters = [];
+  Map<String, String> _indoPakVerses = {};
   bool _loaded = false;
+  bool _indoPakLoaded = false;
 
   bool get isLoaded => _loaded;
+  bool get isIndoPakLoaded => _indoPakLoaded;
   List<Surah> get surahs => _surahs;
   List<Reciter> get reciters => _reciters;
 
@@ -37,13 +40,30 @@ class QuranRepository {
     _loaded = true;
   }
 
+  Future<void> loadIndoPak() async {
+    if (_indoPakLoaded) return;
+    final raw = await rootBundle.loadString('assets/data/quran_indopak.json');
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    _indoPakVerses = decoded.map((k, v) => MapEntry(k, v as String));
+    _indoPakLoaded = true;
+  }
+
+  String? getIndoPakText(int surahId, int ayahNumber) {
+    return _indoPakVerses['$surahId:$ayahNumber'];
+  }
+
   /// Allows injecting in-memory data for unit/widget tests.
   void loadFromMemory({
     required List<Surah> surahs,
     required List<Reciter> reciters,
+    Map<String, String>? indoPakVerses,
   }) {
     _surahs = surahs;
     _reciters = reciters;
+    if (indoPakVerses != null) {
+      _indoPakVerses = indoPakVerses;
+      _indoPakLoaded = true;
+    }
     _loaded = true;
   }
 
