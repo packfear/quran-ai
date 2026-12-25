@@ -82,9 +82,10 @@ void main() {
   });
 
   group('HybridTarteelAiService', () {
-    test('uses Tarteel Whisper endpoint when online and falls back offline', () async {
+    test('uses Tarteel Whisper router endpoint when token provided and falls back cleanly', () async {
       final mockClient = MockClient((request) async {
         expect(request.url.toString(), HybridTarteelAiService.tarteelModelEndpoint);
+        expect(request.headers['Authorization'], 'Bearer hf_test_token');
         return http.Response.bytes(
           utf8.encode(jsonEncode({'text': 'قل هو الله أحد'})),
           200,
@@ -96,10 +97,24 @@ void main() {
       final res = await service.transcribeWithTarteelOrFallback(
         audioBytes: Uint8List.fromList([1, 2, 3, 4]),
         localTranscriptFallback: 'fallback',
+        huggingFaceToken: 'hf_test_token',
         mode: AiEngineMode.hybridTarteel,
       );
       expect(res.usedTarteelCloud, isTrue);
       expect(res.text, 'قل هو الله أحد');
+
+      final unauthorizedClient = MockClient(
+        (_) async => http.Response('Unauthorized', 401),
+      );
+      final errService = HybridTarteelAiService(client: unauthorizedClient);
+      final errRes = await errService.transcribeWithTarteelOrFallback(
+        audioBytes: Uint8List.fromList([1, 2, 3, 4]),
+        localTranscriptFallback: 'fallback',
+        huggingFaceToken: 'hf_bad',
+        mode: AiEngineMode.hybridTarteel,
+      );
+      expect(errRes.usedTarteelCloud, isFalse);
+      expect(errRes.errorMessage, isNotNull);
 
       final offlineRes = await service.transcribeWithTarteelOrFallback(
         audioBytes: Uint8List.fromList([1, 2, 3, 4]),

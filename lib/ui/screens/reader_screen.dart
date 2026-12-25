@@ -82,23 +82,33 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
   }
 
-  Future<void> _initSpeech() async {
+  Future<bool> _initSpeech() async {
     try {
       final available = await _speech.initialize(
         onStatus: (status) {
           if (status == 'done' || status == 'notListening') {
-            if (mounted && _isListening) {
+            if (mounted && _isListening && _usingLocalSpeech) {
               _stopRecitation();
             }
           }
         },
-        onError: (_) {},
+        onError: (err) {
+          if (mounted) {
+            setState(() {
+              _aiSourceStatus = 'تنبيه التعرّف الصوتي: ${err.errorMsg}';
+              _isListening = false;
+            });
+          }
+        },
       );
       if (mounted) setState(() => _speechAvailable = available);
+      return available;
     } catch (_) {
-      // Speech plugin may be unavailable on non-Android test environments
+      return false;
     }
   }
+
+  bool _usingLocalSpeech = false;
 
   @override
   void dispose() {
@@ -117,14 +127,31 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Future<void> _startRecitation() async {
+    final state = context.read<AppState>();
+    final useCloudRecorder = state.aiEngineMode.name == 'hybridTarteel' &&
+        state.huggingFaceToken.trim().isNotEmpty;
+
     setState(() {
       _isListening = true;
       _liveTranscript = '';
-      _aiSourceStatus = 'جاري الاستماع...';
+      _usingLocalSpeech = !useCloudRecorder;
+      _aiSourceStatus = useCloudRecorder
+          ? 'جاري التسجيل لـ Tarteel AI... اضغط إيقاف عند الانتهاء'
+          : 'جاري الاستماع بالمحرك المحلي...';
     });
 
-    try {
-      if (await _recorder.hasPermission()) {
+    if (useCloudRecorder) {
+      try {
+        final hasPerm = await _recorder.hasPermission();
+        if (!hasPerm) {
+          if (mounted) {
+            setState(() {
+              _isListening = false;
+              _aiSourceStatus = 'يرجى منح صلاحية الميكروفون للتسجيل';
+            });
+          }
+          return;
+        }
         final dir = await getTemporaryDirectory();
         _recordingPath = '${dir.path}/recitation_clip.wav';
         await _recorder.start(
@@ -135,33 +162,73 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ),
           path: _recordingPath!,
         );
-      }
-    } catch (_) {}
-
-    if (_speechAvailable) {
-      await _speech.listen(
-        listenOptions: SpeechListenOptions(
-          localeId: 'ar-SA',
-          partialResults: true,
-        ),
-        onResult: (res) {
-          if (!mounted) return;
+      } catch (e) {
+        if (mounted) {
           setState(() {
-            _liveTranscript = res.recognizedWords;
-            _evaluateActiveAyah(res.recognizedWords, persistResult: false);
+            _isListening = false;
+            _aiSourceStatus = 'تعذّر تشغيل الميكروفون للتسجيل';
           });
-        },
-      );
+        }
+      }
+      return;
     }
+
+    // Local Offline Mode: exclusively use speech_to_text (no concurrent AudioRecorder!)
+    if (!_speechAvailable) {
+      await _initSpeech();
+    }
+
+    if (!_speechAvailable) {
+      if (mounted) {
+        setState(() {
+          _isListening = false;
+          _aiSourceStatus =
+              'التعرّف الصوتي غير متاح على الجهاز — تأكد من صلاحية الميكروفون أو جرّب رمز Hugging Face / المحاكاة';
+        });
+      }
+      return;
+    }
+
+    await _speech.listen(
+      listenOptions: SpeechListenOptions(
+        localeId: 'ar-SA',
+        partialResults: true,
+      ),
+      onResult: (res) {
+        if (!mounted) return;
+        setState(() {
+          _liveTranscript = res.recognizedWords;
+          _evaluateActiveAyah(res.recognizedWords, persistResult: false);
+        });
+      },
+    );
   }
 
   Future<void> _stopRecitation() async {
     if (!_isListening) return;
-    setState(() => _isListening = false);
+    setState(() {
+      _isListening = false;
+      if (!_usingLocalSpeech) {
+        _aiSourceStatus = 'جاري تحليل التلاوة عبر Tarteel AI...';
+      }
+    });
 
-    try {
-      await _speech.stop();
-    } catch (_) {}
+    if (_usingLocalSpeech) {
+      try {
+        await _speech.stop();
+      } catch (_) {}
+
+      if (!mounted) return;
+      setState(() {
+        _aiSourceStatus = _liveTranscript.isNotEmpty
+            ? 'المحرك المحلي • تم التحقق'
+            : 'لم يتم التقاط صوت واضح، حاول مجدداً';
+      });
+      if (_liveTranscript.isNotEmpty) {
+        await _evaluateActiveAyah(_liveTranscript, persistResult: true);
+      }
+      return;
+    }
 
     Uint8List? audioBytes;
     try {
