@@ -72,6 +72,26 @@ void main() {
         isTrue,
       );
     });
+
+    test('resyncs to next ayah even if ayah 1 had noise or missed words, and normalizes Muqattaat', () {
+      expect(ArabicNormalizer.normalizeSpoken('الف لام ميم'), 'الم');
+
+      const ayahs = [
+        'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+        'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ',
+      ];
+      // User starts with extra word "اعوذ" or skips "الرحيم" then recites Ayah 2
+      final multi = RecitationAligner.alignAcrossAyahs(
+        ayahTexts: ayahs,
+        startAyahIndex: 0,
+        spokenText: 'اعوذ بسم الله الرحمن الحمد لله رب العالمين',
+      );
+      expect(multi.activeAyahIndex, 1);
+      expect(
+        multi.alignments[1]!.every((w) => w.status == WordMatchStatus.correct),
+        isTrue,
+      );
+    });
   });
 
   group('MutashabihatService', () {

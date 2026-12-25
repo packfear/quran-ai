@@ -39,6 +39,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   late int _currentPageNumber;
   late PageController _pageController;
   final GlobalKey _activeAyahKey = GlobalKey();
+  final Map<int, GlobalKey> _pageKeys = {};
+  Timer? _scrollSaveTimer;
 
   // Speech & Recording
   final SpeechToText _speech = SpeechToText();
@@ -62,6 +64,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
   // Audio player
   final AudioPlayerService _audioService = AudioPlayerService();
   bool _isPlayingAudio = false;
+
+  String _cleanAyahText(int surahId, Ayah ayah) {
+    var text = ayah.text.replaceAll('\uFEFF', '').trim();
+    if (surahId != 1 && surahId != 9 && ayah.numberInSurah == 1) {
+      const bismillah = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
+      if (text.startsWith(bismillah)) {
+        text = text.substring(bismillah.length).trim();
+      }
+    }
+    return text;
+  }
 
   @override
   void initState() {
@@ -102,13 +115,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   void _scrollToActiveAyah() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = _activeAyahKey.currentContext;
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (!mounted) return;
+      final ctx =
+          _activeAyahKey.currentContext ??
+          _pageKeys[_currentPageNumber]?.currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(
           ctx,
           duration: const Duration(milliseconds: 350),
-          alignment: 0.25,
+          alignment: 0.2,
         );
       }
     });
@@ -164,6 +180,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   @override
   void dispose() {
+    _scrollSaveTimer?.cancel();
     _hybridChunkTimer?.cancel();
     _pageController.dispose();
     _speech.stop();
@@ -376,7 +393,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     required bool persistResult,
   }) async {
     final state = context.read<AppState>();
-    final ayahTexts = widget.surah.ayahs.map((a) => a.text).toList();
+    final ayahTexts = widget.surah.ayahs
+        .map((a) => _cleanAyahText(widget.surah.id, a))
+        .toList();
     final multi = RecitationAligner.alignAcrossAyahs(
       ayahTexts: ayahTexts,
       startAyahIndex: _sessionStartAyahIndex,
@@ -683,63 +702,105 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
-  /// Continuous Paper Mushaf grouped by Page with Page Dividers & Auto-Scroll to active Ayah.
+  /// Continuous Paper Mushaf grouped by Page with Page Dividers,
+  /// Auto-Scroll to active Ayah, and automatic scroll-based lastRead saving.
   Widget _buildContinuousPaperBody(BuildContext context, AppState state) {
     final hideUnrevealed = _mode == ReaderMode.hideMemorize;
 
-    // Group ayahs by page number while keeping original ayah indices
     final pages = <int, List<int>>{};
     for (var i = 0; i < widget.surah.ayahs.length; i++) {
       final p = widget.surah.ayahs[i].page;
       pages.putIfAbsent(p, () => []).add(i);
     }
     final pageNumbers = pages.keys.toList()..sort();
+    for (final p in pageNumbers) {
+      _pageKeys.putIfAbsent(p, () => GlobalKey());
+    }
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SurahHeaderBanner(surah: widget.surah),
-          if (widget.surah.id != 1 && widget.surah.id != 9) ...[
-            const SizedBox(height: 16),
-            Center(
-              child: Text(
-                'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
-                textAlign: TextAlign.center,
-                style: AppTheme.quranTextStyle(
-                    fontSize: state.quranFontSize + 1),
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification is ScrollEndNotification ||
+            notification is ScrollUpdateNotification) {
+          _scrollSaveTimer?.cancel();
+          _scrollSaveTimer = Timer(const Duration(milliseconds: 250), () {
+            if (!mounted) return;
+            int? visiblePage;
+            for (final p in pageNumbers) {
+              final ctx = _pageKeys[p]?.currentContext;
+              if (ctx == null) continue;
+              final box = ctx.findRenderObject() as RenderBox?;
+              if (box == null || !box.hasSize) continue;
+              final dy = box.localToGlobal(Offset.zero).dy;
+              if (dy <= 220) {
+                visiblePage = p;
+              }
+            }
+            visiblePage ??= pageNumbers.isNotEmpty ? pageNumbers.first : null;
+            if (visiblePage != null && visiblePage != _currentPageNumber) {
+              final firstAyahIdx = pages[visiblePage]!.first;
+              final firstAyah = widget.surah.ayahs[firstAyahIdx];
+              setState(() {
+                _currentPageNumber = visiblePage!;
+                _activeAyahIndex = firstAyahIdx;
+              });
+              state.updateLastRead(
+                surahId: widget.surah.id,
+                ayahNumber: firstAyah.numberInSurah,
+                page: visiblePage,
+              );
+            }
+          });
+        }
+        return false;
+      },
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _SurahHeaderBanner(surah: widget.surah),
+            if (widget.surah.id != 1 && widget.surah.id != 9) ...[
+              const SizedBox(height: 16),
+              Center(
+                child: Text(
+                  'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+                  textAlign: TextAlign.center,
+                  style: AppTheme.quranTextStyle(
+                      fontSize: state.quranFontSize + 1),
+                ),
               ),
-            ),
+            ],
+            const SizedBox(height: 12),
+            for (var pIdx = 0; pIdx < pageNumbers.length; pIdx++) ...[
+              Container(
+                key: _pageKeys[pageNumbers[pIdx]],
+                child: _PageDividerBanner(
+                  pageNumber: pageNumbers[pIdx],
+                  juzNumber:
+                      widget.surah.ayahs[pages[pageNumbers[pIdx]]!.first].juz,
+                ),
+              ),
+              RichText(
+                textAlign: TextAlign.justify,
+                textDirection: TextDirection.rtl,
+                text: TextSpan(
+                  children: [
+                    for (final ayahIdx in pages[pageNumbers[pIdx]]!)
+                      ..._buildPaperAyahSpans(
+                        state: state,
+                        surah: widget.surah,
+                        indexInSurah: ayahIdx,
+                        ayah: widget.surah.ayahs[ayahIdx],
+                        hideUnrevealed: hideUnrevealed,
+                        attachActiveKey: ayahIdx == _activeAyahIndex,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
           ],
-          const SizedBox(height: 12),
-          for (var pIdx = 0; pIdx < pageNumbers.length; pIdx++) ...[
-            if (pIdx > 0 || pages[pageNumbers[pIdx]]!.isNotEmpty)
-              _PageDividerBanner(
-                pageNumber: pageNumbers[pIdx],
-                juzNumber:
-                    widget.surah.ayahs[pages[pageNumbers[pIdx]]!.first].juz,
-              ),
-            RichText(
-              textAlign: TextAlign.justify,
-              textDirection: TextDirection.rtl,
-              text: TextSpan(
-                children: [
-                  for (final ayahIdx in pages[pageNumbers[pIdx]]!)
-                    ..._buildPaperAyahSpans(
-                      state: state,
-                      surah: widget.surah,
-                      indexInSurah: ayahIdx,
-                      ayah: widget.surah.ayahs[ayahIdx],
-                      hideUnrevealed: hideUnrevealed,
-                      attachActiveKey: ayahIdx == _activeAyahIndex,
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -850,7 +911,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final isSameSurah = surah.id == widget.surah.id;
     final isActive = isSameSurah && indexInSurah == _activeAyahIndex;
     final alignment = isSameSurah ? _alignments[indexInSurah] : null;
-    final words = ArabicNormalizer.splitWords(ayah.text);
+    final words = ArabicNormalizer.splitWords(_cleanAyahText(surah.id, ayah));
 
     final tapRecognizer = TapGestureRecognizer()
       ..onTap = () {

@@ -241,7 +241,13 @@ class _MushafScreenState extends State<MushafScreen> {
                             surah: surah,
                             onTap: () => Navigator.of(context).push(
                               MaterialPageRoute(
-                                builder: (_) => ReaderScreen(surah: surah),
+                                builder: (_) => ReaderScreen(
+                                  surah: surah,
+                                  initialAyahNumber:
+                                      surah.id == state.lastSurahId
+                                          ? state.lastAyahNumber
+                                          : 1,
+                                ),
                               ),
                             ),
                           );

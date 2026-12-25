@@ -18,7 +18,7 @@ class WordAlignmentResult {
 
 class ArabicNormalizer {
   static final RegExp _diacriticsRegex = RegExp(
-    r'[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]',
+    r'[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\uFEFF]',
   );
   static final RegExp _nonArabicSpaceRegex = RegExp(r'[^\u0621-\u064A\s]');
   static final RegExp _multiSpaceRegex = RegExp(r'\s+');
@@ -40,8 +40,30 @@ class ArabicNormalizer {
     return text;
   }
 
+  /// Normalizes ASR spoken text including common Muqatta'at letter spellings.
+  static String normalizeSpoken(String input) {
+    var text = normalize(input);
+    const muqattaatMap = {
+      'الف لام ميم صاد': 'المص',
+      'الف لام ميم را': 'المر',
+      'الف لام ميم': 'الم',
+      'الف لام را': 'الر',
+      'كاف ها يا عين صاد': 'كهيعص',
+      'طا سين ميم': 'طسم',
+      'طا سين': 'طس',
+      'طا ها': 'طه',
+      'يا سين': 'يس',
+      'حا ميم': 'حم',
+      'عين سين قاف': 'عسق',
+    };
+    for (final entry in muqattaatMap.entries) {
+      text = text.replaceAll(entry.key, entry.value);
+    }
+    return text;
+  }
+
   static List<String> splitWords(String input) {
-    final trimmed = input.trim();
+    final trimmed = input.replaceAll('\uFEFF', '').trim();
     if (trimmed.isEmpty) return const [];
     return trimmed.split(_multiSpaceRegex);
   }
@@ -83,94 +105,39 @@ class ArabicNormalizer {
 }
 
 class RecitationAligner {
-  /// Aligns [spokenText] against [expectedUthmaniText] word-by-word.
-  /// Detects correct words, wrong words, and skipped/missed words.
   static List<WordAlignmentResult> align({
     required String expectedUthmaniText,
     required String spokenText,
   }) {
-    final expectedWords = ArabicNormalizer.splitWords(expectedUthmaniText);
-    final spokenWords = ArabicNormalizer.splitWords(
-      ArabicNormalizer.normalize(spokenText),
+    final multi = alignAcrossAyahs(
+      ayahTexts: [expectedUthmaniText],
+      startAyahIndex: 0,
+      spokenText: spokenText,
     );
-
-    if (spokenWords.isEmpty) {
-      return List.generate(
-        expectedWords.length,
-        (i) => WordAlignmentResult(
-          index: i,
-          expectedWord: expectedWords[i],
-          status: WordMatchStatus.pending,
-        ),
-      );
-    }
-
-    final results = <WordAlignmentResult>[];
-    var spokenCursor = 0;
-
-    for (var i = 0; i < expectedWords.length; i++) {
-      final expected = expectedWords[i];
-      if (spokenCursor >= spokenWords.length) {
-        results.add(WordAlignmentResult(
-          index: i,
-          expectedWord: expected,
-          status: WordMatchStatus.pending,
-        ));
-        continue;
-      }
-
-      final spoken = spokenWords[spokenCursor];
-      final sim = ArabicNormalizer.similarity(expected, spoken);
-
-      if (sim >= 0.65) {
-        results.add(WordAlignmentResult(
-          index: i,
-          expectedWord: expected,
-          spokenWord: spoken,
-          status: WordMatchStatus.correct,
-        ));
-        spokenCursor++;
-      } else {
-        // Look ahead 1-2 words in expected text to see if user skipped a word.
-        var skippedMatchIndex = -1;
-        for (var look = 1; look <= 2 && i + look < expectedWords.length; look++) {
-          if (ArabicNormalizer.similarity(expectedWords[i + look], spoken) >= 0.7) {
-            skippedMatchIndex = i + look;
-            break;
-          }
-        }
-
-        if (skippedMatchIndex != -1) {
-          results.add(WordAlignmentResult(
-            index: i,
-            expectedWord: expected,
-            status: WordMatchStatus.missed,
-          ));
-        } else {
-          results.add(WordAlignmentResult(
-            index: i,
-            expectedWord: expected,
-            spokenWord: spoken,
-            status: WordMatchStatus.wrong,
-          ));
-          spokenCursor++;
-        }
-      }
-    }
-
-    return results;
+    return multi.alignments[0] ??
+        ArabicNormalizer.splitWords(expectedUthmaniText)
+            .asMap()
+            .entries
+            .map(
+              (e) => WordAlignmentResult(
+                index: e.key,
+                expectedWord: e.value,
+                status: WordMatchStatus.pending,
+              ),
+            )
+            .toList();
   }
 
-  /// Continuously aligns [spokenText] across multiple consecutive [ayahTexts]
-  /// starting at [startAyahIndex]. Returns per-ayah alignments and the
-  /// updated active ayah index.
+  /// Continuously aligns [spokenText] across consecutive [ayahTexts]
+  /// starting at [startAyahIndex], with automatic resynchronization to the
+  /// next ayah and tolerance for extra/noisy spoken words.
   static MultiAyahAlignmentResult alignAcrossAyahs({
     required List<String> ayahTexts,
     required int startAyahIndex,
     required String spokenText,
   }) {
     final spokenWords = ArabicNormalizer.splitWords(
-      ArabicNormalizer.normalize(spokenText),
+      ArabicNormalizer.normalizeSpoken(spokenText),
     );
     final perAyah = <int, List<WordAlignmentResult>>{};
     var spokenCursor = 0;
@@ -183,10 +150,15 @@ class RecitationAligner {
       final expectedWords = ArabicNormalizer.splitWords(ayahTexts[ayahIdx]);
       if (spokenCursor >= spokenWords.length) break;
 
-      final ayahResults = <WordAlignmentResult>[];
-      var completedAyah = true;
+      final nextAyahWords = ayahIdx + 1 < ayahTexts.length
+          ? ArabicNormalizer.splitWords(ayahTexts[ayahIdx + 1])
+          : const <String>[];
 
-      for (var i = 0; i < expectedWords.length; i++) {
+      final ayahResults = <WordAlignmentResult>[];
+      var i = 0;
+      var jumpedToNextAyah = false;
+
+      while (i < expectedWords.length) {
         final expected = expectedWords[i];
         if (spokenCursor >= spokenWords.length) {
           ayahResults.add(WordAlignmentResult(
@@ -194,14 +166,14 @@ class RecitationAligner {
             expectedWord: expected,
             status: WordMatchStatus.pending,
           ));
-          completedAyah = false;
+          i++;
           continue;
         }
 
         final spoken = spokenWords[spokenCursor];
         final sim = ArabicNormalizer.similarity(expected, spoken);
 
-        if (sim >= 0.65) {
+        if (sim >= 0.62) {
           ayahResults.add(WordAlignmentResult(
             index: i,
             expectedWord: expected,
@@ -209,38 +181,83 @@ class RecitationAligner {
             status: WordMatchStatus.correct,
           ));
           spokenCursor++;
-        } else {
-          var skippedMatchIndex = -1;
-          for (var look = 1;
-              look <= 2 && i + look < expectedWords.length;
-              look++) {
-            if (ArabicNormalizer.similarity(expectedWords[i + look], spoken) >=
-                0.7) {
-              skippedMatchIndex = i + look;
-              break;
-            }
-          }
+          i++;
+          continue;
+        }
 
-          if (skippedMatchIndex != -1) {
+        // 1. Check if user jumped directly to the start of the NEXT ayah.
+        if (nextAyahWords.isNotEmpty &&
+            ArabicNormalizer.similarity(nextAyahWords[0], spoken) >= 0.72 &&
+            (nextAyahWords.length == 1 ||
+                (spokenCursor + 1 < spokenWords.length &&
+                    ArabicNormalizer.similarity(
+                          nextAyahWords[1],
+                          spokenWords[spokenCursor + 1],
+                        ) >=
+                        0.65))) {
+          while (i < expectedWords.length) {
             ayahResults.add(WordAlignmentResult(
               index: i,
-              expectedWord: expected,
+              expectedWord: expectedWords[i],
               status: WordMatchStatus.missed,
             ));
-          } else {
-            ayahResults.add(WordAlignmentResult(
-              index: i,
-              expectedWord: expected,
-              spokenWord: spoken,
-              status: WordMatchStatus.wrong,
-            ));
-            spokenCursor++;
+            i++;
+          }
+          jumpedToNextAyah = true;
+          break;
+        }
+
+        // 2. Look ahead 1-3 words in the current ayah to detect skipped words.
+        var skippedMatchOffset = -1;
+        for (var look = 1;
+            look <= 3 && i + look < expectedWords.length;
+            look++) {
+          if (ArabicNormalizer.similarity(expectedWords[i + look], spoken) >=
+              0.68) {
+            skippedMatchOffset = look;
+            break;
           }
         }
+        if (skippedMatchOffset != -1) {
+          for (var s = 0; s < skippedMatchOffset; s++) {
+            ayahResults.add(WordAlignmentResult(
+              index: i + s,
+              expectedWord: expectedWords[i + s],
+              status: WordMatchStatus.missed,
+            ));
+          }
+          i += skippedMatchOffset;
+          continue;
+        }
+
+        // 3. Look ahead 1 word in spokenWords to skip extra/noisy ASR words.
+        if (spokenCursor + 1 < spokenWords.length &&
+            ArabicNormalizer.similarity(
+                  expected,
+                  spokenWords[spokenCursor + 1],
+                ) >=
+                0.70) {
+          spokenCursor++;
+          continue;
+        }
+
+        // 4. Otherwise mark this word as mispronounced/wrong.
+        ayahResults.add(WordAlignmentResult(
+          index: i,
+          expectedWord: expected,
+          spokenWord: spoken,
+          status: WordMatchStatus.wrong,
+        ));
+        spokenCursor++;
+        i++;
       }
 
       perAyah[ayahIdx] = ayahResults;
       activeIndex = ayahIdx;
+
+      final completedAyah =
+          jumpedToNextAyah ||
+          ayahResults.every((r) => r.status != WordMatchStatus.pending);
 
       if (completedAyah &&
           spokenCursor < spokenWords.length &&
