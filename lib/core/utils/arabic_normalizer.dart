@@ -252,12 +252,14 @@ class RecitationAligner {
       WordMatchStatus.pending,
     );
     final alignedSpoken = List<String?>.filled(n, null);
+    final spokenEndAtExpected = List<int>.filled(n + 1, 0);
 
     var ci = bestI;
     var cj = m;
     while (ci > 0 || cj > 0) {
       final step = op[ci][cj];
       if (step == 1 && ci > 0 && cj > 0) {
+        spokenEndAtExpected[ci] = cj;
         final sim = _fastSimilarity(
           expectedFlat[ci - 1].normalizedWord,
           spokenWords[cj - 1],
@@ -268,6 +270,7 @@ class RecitationAligner {
         ci--;
         cj--;
       } else if (step == 2 && ci > 0) {
+        spokenEndAtExpected[ci] = cj;
         alignedExpected[ci - 1] = WordMatchStatus.missed;
         ci--;
       } else if (cj > 0) {
@@ -305,9 +308,22 @@ class RecitationAligner {
       activeIndex = lastTouchedAyah + 1;
     }
 
+    var consumedWordsBeforeActive = 0;
+    if (activeIndex > startAyahIndex) {
+      var boundary = bestI;
+      for (var i = 0; i < bestI; i++) {
+        if (expectedFlat[i].ayahIndex == activeIndex) {
+          boundary = i;
+          break;
+        }
+      }
+      consumedWordsBeforeActive = spokenEndAtExpected[boundary];
+    }
+
     return MultiAyahAlignmentResult(
       alignments: perAyah,
       activeAyahIndex: activeIndex,
+      consumedWordsBeforeActive: consumedWordsBeforeActive,
     );
   }
 
@@ -324,9 +340,11 @@ class RecitationAligner {
 class MultiAyahAlignmentResult {
   final Map<int, List<WordAlignmentResult>> alignments;
   final int activeAyahIndex;
+  final int consumedWordsBeforeActive;
 
   const MultiAyahAlignmentResult({
     required this.alignments,
     required this.activeAyahIndex,
+    this.consumedWordsBeforeActive = 0,
   });
 }

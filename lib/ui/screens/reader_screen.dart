@@ -56,9 +56,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _repeatMode = false;
 
   int _sessionStartAyahIndex = 0;
+  int _completedCorrect = 0;
+  int _completedWrong = 0;
+  int _completedMissed = 0;
   int _sessionCorrect = 0;
   int _sessionWrong = 0;
   int _sessionMissed = 0;
+  bool _turnCommitted = false;
+  final Set<String> _sessionTouchedAyahKeys = {};
   String _committedTranscript = '';
   String _liveTurnTranscript = '';
   String _aiSourceStatus = 'محرك ترتيل • جاهز';
@@ -185,12 +190,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
               mounted &&
               _isListening &&
               _usingLocalSpeech) {
-            if (_liveTurnTranscript.trim().isNotEmpty) {
+            if (!_turnCommitted && _liveTurnTranscript.trim().isNotEmpty) {
+              _turnCommitted = true;
               _committedTranscript =
                   '$_committedTranscript $_liveTurnTranscript'.trim();
               _liveTurnTranscript = '';
             }
-            Future.delayed(const Duration(milliseconds: 150), () {
+            Future.delayed(const Duration(milliseconds: 120), () {
               if (mounted && _isListening && _usingLocalSpeech) {
                 _listenLocalLoop();
               }
@@ -261,9 +267,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
     setState(() {
       _isListening = true;
       _sessionStartAyahIndex = _activeAyahIndex;
+      _completedCorrect = 0;
+      _completedWrong = 0;
+      _completedMissed = 0;
       _sessionCorrect = 0;
       _sessionWrong = 0;
       _sessionMissed = 0;
+      _turnCommitted = false;
+      _sessionTouchedAyahKeys.clear();
       _committedTranscript = '';
       _liveTurnTranscript = '';
       _usingTarteelWhisper = isTarteel;
@@ -343,6 +354,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Future<void> _listenLocalLoop() async {
     if (!mounted || !_isListening || !_usingLocalSpeech) return;
+    _turnCommitted = false;
+    _liveTurnTranscript = '';
     try {
       await _speech.listen(
         listenFor: const Duration(minutes: 5),
@@ -353,12 +366,23 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ),
         onResult: (res) {
           if (!mounted || !_isListening) return;
-          setState(() {
-            _liveTurnTranscript = res.recognizedWords;
-          });
-          final combined =
-              '$_committedTranscript $_liveTurnTranscript'.trim();
-          _evaluateContinuousSession(combined, persistResult: false);
+          final words = res.recognizedWords.trim();
+          if (words.isEmpty) return;
+
+          if (res.finalResult) {
+            _turnCommitted = true;
+            setState(() {
+              _committedTranscript = '$_committedTranscript $words'.trim();
+              _liveTurnTranscript = '';
+            });
+            _evaluateContinuousSession(_committedTranscript, persistResult: false);
+          } else {
+            setState(() {
+              _liveTurnTranscript = words;
+            });
+            final combined = '$_committedTranscript $words'.trim();
+            _evaluateContinuousSession(combined, persistResult: false);
+          }
         },
       );
     } catch (_) {}
@@ -432,22 +456,83 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     final previousActive = _activeAyahIndex;
     setState(() {
-      var c = 0;
-      var w = 0;
-      var m = 0;
+      var activeWindowCorrect = 0;
+      var activeWindowWrong = 0;
+      var activeWindowMissed = 0;
+
+      // Lock ayahs completed before multi.activeAyahIndex so we never re-align them
+      for (var idx = _sessionStartAyahIndex;
+          idx < multi.activeAyahIndex;
+          idx++) {
+        final res = multi.alignments[idx];
+        if (res != null) {
+          final ayah = _activeSurah.ayahs[idx];
+          final key = '${_activeSurah.id}:${ayah.numberInSurah}';
+          _alignments[key] = res;
+          _sessionTouchedAyahKeys.add(key);
+          for (final item in res) {
+            if (item.status == WordMatchStatus.correct) _completedCorrect++;
+            if (item.status == WordMatchStatus.wrong) _completedWrong++;
+            if (item.status == WordMatchStatus.missed) _completedMissed++;
+          }
+        }
+      }
+
       multi.alignments.forEach((ayahIdx, res) {
         final ayah = _activeSurah.ayahs[ayahIdx];
-        _alignments['${_activeSurah.id}:${ayah.numberInSurah}'] = res;
-        for (final item in res) {
-          if (item.status == WordMatchStatus.correct) c++;
-          if (item.status == WordMatchStatus.wrong) w++;
-          if (item.status == WordMatchStatus.missed) m++;
+        final key = '${_activeSurah.id}:${ayah.numberInSurah}';
+        _alignments[key] = res;
+        _sessionTouchedAyahKeys.add(key);
+        if (ayahIdx >= multi.activeAyahIndex) {
+          for (final item in res) {
+            if (item.status == WordMatchStatus.correct) activeWindowCorrect++;
+            if (item.status == WordMatchStatus.wrong) activeWindowWrong++;
+            if (item.status == WordMatchStatus.missed) activeWindowMissed++;
+          }
         }
       });
-      _sessionCorrect = c;
-      _sessionWrong = w;
-      _sessionMissed = m;
-      _activeAyahIndex = multi.activeAyahIndex;
+
+      _sessionCorrect = _completedCorrect + activeWindowCorrect;
+      _sessionWrong = _completedWrong + activeWindowWrong;
+      _sessionMissed = _completedMissed + activeWindowMissed;
+
+      // Monotonic advance: never jump backwards!
+      if (multi.activeAyahIndex > _sessionStartAyahIndex) {
+        _sessionStartAyahIndex = multi.activeAyahIndex;
+        // Trim already-consumed words from _committedTranscript when safe
+        if (multi.consumedWordsBeforeActive > 0) {
+          final committedWords = ArabicNormalizer.splitWords(
+            ArabicNormalizer.normalizeSpoken(_committedTranscript),
+          );
+          if (multi.consumedWordsBeforeActive <= committedWords.length) {
+            _committedTranscript = committedWords
+                .sublist(multi.consumedWordsBeforeActive)
+                .join(' ');
+          }
+        }
+      }
+      if (multi.activeAyahIndex > _activeAyahIndex) {
+        _activeAyahIndex = multi.activeAyahIndex;
+      }
+
+      // If we finished the last ayah of this Surah in Continuous Mushaf, advance to next Surah!
+      final lastIdx = _activeSurah.ayahs.length - 1;
+      final lastAyah = _activeSurah.ayahs[lastIdx];
+      final lastAlign = _alignments['${_activeSurah.id}:${lastAyah.numberInSurah}'];
+      final finishedSurah = _activeAyahIndex == lastIdx &&
+          lastAlign != null &&
+          lastAlign.every((w) => w.status != WordMatchStatus.pending);
+      if (finishedSurah &&
+          state.mushafDisplayMode == MushafDisplayMode.paperContinuous &&
+          _activeSurah.id < 114) {
+        final nextSurah = state.repository.getSurah(_activeSurah.id + 1);
+        if (nextSurah != null) {
+          _activeSurah = nextSurah;
+          _activeAyahIndex = 0;
+          _sessionStartAyahIndex = 0;
+        }
+      }
+
       _currentPageNumber = _activeSurah.ayahs[_activeAyahIndex].page;
     });
 
@@ -479,8 +564,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
       var total = 0;
       final newMistakes = <MistakeRecord>[];
 
-      multi.alignments.forEach((ayahIdx, aligned) {
-        final ayah = _activeSurah.ayahs[ayahIdx];
+      for (final key in _sessionTouchedAyahKeys) {
+        final aligned = _alignments[key];
+        if (aligned == null) continue;
+        final parts = key.split(':');
+        final sId = int.parse(parts[0]);
+        final aNum = int.parse(parts[1]);
+        final surahName = state.repository.getSurah(sId)?.name ?? _activeSurah.name;
+
         for (final w in aligned) {
           if (w.status == WordMatchStatus.pending) continue;
           total++;
@@ -490,10 +581,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
               w.status == WordMatchStatus.missed) {
             newMistakes.add(
               MistakeRecord(
-                id: '${_activeSurah.id}:${ayah.numberInSurah}:${w.index}:${DateTime.now().millisecondsSinceEpoch}',
-                surahId: _activeSurah.id,
-                surahName: _activeSurah.name,
-                ayahNumber: ayah.numberInSurah,
+                id: '$key:${w.index}:${DateTime.now().millisecondsSinceEpoch}',
+                surahId: sId,
+                surahName: surahName,
+                ayahNumber: aNum,
                 expectedWord: w.expectedWord,
                 spokenWord: w.spokenWord,
                 type: w.status == WordMatchStatus.missed
@@ -504,7 +595,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             );
           }
         }
-      });
+      }
 
       if (total > 0) {
         final activeAyah = _activeSurah.ayahs[_activeAyahIndex];
@@ -512,7 +603,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           correctWords: correct,
           totalWords: total,
           newMistakes: newMistakes,
-          ayahsCompleted: multi.alignments.length,
+          ayahsCompleted: _sessionTouchedAyahKeys.length,
         );
         await state.updateLastRead(
           surahId: _activeSurah.id,

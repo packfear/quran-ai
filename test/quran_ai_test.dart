@@ -84,6 +84,31 @@ void main() {
         isTrue,
       );
     });
+
+    test('advances cursor sequentially 1 -> 2 -> 3 with consumedWordsBeforeActive', () {
+      const ayahs = [
+        'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+        'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ',
+        'ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+      ];
+      final step1 = RecitationAligner.alignAcrossAyahs(
+        ayahTexts: ayahs,
+        startAyahIndex: 0,
+        spokenText: 'بسم الله الرحمن الرحيم',
+      );
+      expect(step1.activeAyahIndex, 1);
+      expect(step1.consumedWordsBeforeActive, 4);
+
+      final step2 = RecitationAligner.alignAcrossAyahs(
+        ayahTexts: ayahs,
+        startAyahIndex: step1.activeAyahIndex,
+        spokenText: 'الحمد لله رب العالمين الرحمن',
+      );
+      expect(step2.activeAyahIndex, 2);
+      expect(step2.consumedWordsBeforeActive, 4);
+      expect(step2.alignments[2]![0].status, WordMatchStatus.correct);
+      expect(step2.alignments[2]![1].status, WordMatchStatus.pending);
+    });
   });
 
   group('MutashabihatService', () {
