@@ -1,6 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:record/record.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+import 'package:whisper_ggml/whisper_ggml.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/reader_screen.dart';
 
@@ -20,6 +25,18 @@ class _MushafScreenState extends State<MushafScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _openVoiceSearch(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => const _VoiceSearchSheet(),
+    );
   }
 
   @override
@@ -60,7 +77,7 @@ class _MushafScreenState extends State<MushafScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // Search Bar
+                // Search Bar with Shazam-for-Quran Voice Search Mic Icon
                 TextField(
                   controller: _searchController,
                   onChanged: (v) => setState(() => _query = v),
@@ -70,15 +87,28 @@ class _MushafScreenState extends State<MushafScreen> {
                       Icons.search_rounded,
                       color: AppColors.textMuted,
                     ),
-                    suffixIcon: _query.isNotEmpty
-                        ? IconButton(
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_query.isNotEmpty)
+                          IconButton(
                             onPressed: () {
                               _searchController.clear();
                               setState(() => _query = '');
                             },
                             icon: const Icon(Icons.close_rounded, size: 20),
-                          )
-                        : null,
+                          ),
+                        IconButton(
+                          onPressed: () => _openVoiceSearch(context),
+                          icon: const Icon(
+                            Icons.mic_rounded,
+                            color: AppColors.mint,
+                            size: 22,
+                          ),
+                          tooltip: 'البحث الصوتي (شازام للقرآن)',
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -626,3 +656,311 @@ class _SurahListTile extends StatelessWidget {
     );
   }
 }
+
+class _VoiceSearchSheet extends StatefulWidget {
+  const _VoiceSearchSheet();
+
+  @override
+  State<_VoiceSearchSheet> createState() => _VoiceSearchSheetState();
+}
+
+class _VoiceSearchSheetState extends State<_VoiceSearchSheet> {
+  final SpeechToText _speech = SpeechToText();
+  final AudioRecorder _recorder = AudioRecorder();
+  WhisperLiveSession? _whisperSession;
+  StreamSubscription? _whisperSub;
+
+  bool _isListening = false;
+  String _recognized = '';
+  String _status = 'استمع الآن... اقرأ أي عبارة من القرآن';
+  List<AyahSearchResult> _matches = [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startVoiceSearch());
+  }
+
+  @override
+  void dispose() {
+    _whisperSub?.cancel();
+    _whisperSession?.stop();
+    _speech.stop();
+    _recorder.dispose();
+    super.dispose();
+  }
+
+  Future<void> _startVoiceSearch() async {
+    final state = context.read<AppState>();
+    final useTarteel =
+        state.recitationEngine == RecitationEngine.tarteelWhisper &&
+        state.whisperModelReady;
+
+    setState(() {
+      _isListening = true;
+      _recognized = '';
+      _matches = [];
+      _status = useTarteel
+          ? 'جاري الاستماع عبر محرك ترتيل...'
+          : 'جاري الاستماع عبر المحرك المحلي...';
+    });
+
+    if (useTarteel) {
+      try {
+        if (!await _recorder.hasPermission()) {
+          setState(() {
+            _isListening = false;
+            _status = 'يرجى منح صلاحية الميكروفون للبحث الصوتي';
+          });
+          return;
+        }
+        final stream = await _recorder.startStream(
+          const RecordConfig(
+            encoder: AudioEncoder.pcm16bits,
+            sampleRate: 16000,
+            numChannels: 1,
+          ),
+        );
+        final session = await state.whisperService.startLiveSession(
+          pcm16Stream: stream,
+        );
+        _whisperSession = session;
+        _whisperSub = session.partials.listen((txt) {
+          if (!mounted) return;
+          _onRecognizedText(txt);
+        });
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _isListening = false;
+            _status = 'تعذّر بدء البحث الصوتي: $e';
+          });
+        }
+      }
+      return;
+    }
+
+    try {
+      final ok = await _speech.initialize(
+        onStatus: (s) {
+          if ((s == 'done' || s == 'notListening') && mounted) {
+            setState(() => _isListening = false);
+          }
+        },
+        onError: (e) {
+          if (mounted) {
+            setState(() {
+              _isListening = false;
+              _status = 'لم يتم التقاط صوت واضح (${e.errorMsg})';
+            });
+          }
+        },
+      );
+      if (!ok) {
+        if (mounted) {
+          setState(() {
+            _isListening = false;
+            _status = 'التعرّف الصوتي غير متاح على الجهاز';
+          });
+        }
+        return;
+      }
+      await _speech.listen(
+        listenFor: const Duration(seconds: 25),
+        pauseFor: const Duration(seconds: 5),
+        listenOptions: SpeechListenOptions(
+          localeId: 'ar-SA',
+          partialResults: true,
+        ),
+        onResult: (res) {
+          if (!mounted) return;
+          _onRecognizedText(res.recognizedWords);
+        },
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isListening = false;
+          _status = 'تعذّر تشغيل الميكروفون';
+        });
+      }
+    }
+  }
+
+  void _onRecognizedText(String text) {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    final repo = context.read<AppState>().repository;
+    final hits = repo.voiceSearchAyahs(clean, limit: 8);
+    setState(() {
+      _recognized = clean;
+      _matches = hits;
+      _status = hits.isNotEmpty
+          ? 'تم العثور على ${hits.length} نتائج مطابقة'
+          : 'جاري البحث عن الآية...';
+    });
+  }
+
+  Future<void> _stopListening() async {
+    setState(() => _isListening = false);
+    await _speech.stop();
+    await _recorder.stop();
+    await _whisperSub?.cancel();
+    final finalTxt = await _whisperSession?.stop();
+    _whisperSession = null;
+    if (finalTxt != null && finalTxt.trim().isNotEmpty && mounted) {
+      _onRecognizedText(finalTxt);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      initialChildSize: 0.7,
+      minChildSize: 0.45,
+      maxChildSize: 0.9,
+      expand: false,
+      builder: (ctx, scrollController) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.graphic_eq_rounded, color: AppColors.mint),
+                      SizedBox(width: 8),
+                      Text(
+                        'البحث الصوتي (شازام للقرآن)',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              GestureDetector(
+                onTap: _isListening ? _stopListening : _startVoiceSearch,
+                child: Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _isListening ? AppColors.error : AppColors.mint,
+                  ),
+                  child: Icon(
+                    _isListening ? Icons.stop_rounded : Icons.mic_rounded,
+                    color: AppColors.background,
+                    size: 32,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _status,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.mint,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (_recognized.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '"$_recognized"',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Expanded(
+                child: _matches.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'اقرأ بضع كلمات من أي آية وسأعثر عليها فوراً بإذن الله',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.textMuted),
+                        ),
+                      )
+                    : ListView.separated(
+                        controller: scrollController,
+                        itemCount: _matches.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (_, idx) {
+                          final hit = _matches[idx];
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ReaderScreen(
+                                    surah: hit.surah,
+                                    initialAyahNumber: hit.ayah.numberInSurah,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceElevated,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        '${hit.surah.name} • الآية ${hit.ayah.numberInSurah}',
+                                        style: const TextStyle(
+                                          color: AppColors.mint,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      Text(
+                                        'ص ${hit.ayah.page}',
+                                        style: const TextStyle(
+                                          color: AppColors.gold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    hit.ayah.text,
+                                    style: AppTheme.quranTextStyle(fontSize: 20),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+

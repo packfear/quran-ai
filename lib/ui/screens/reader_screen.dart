@@ -40,6 +40,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   late PageController _pageController;
   final ItemScrollController _continuousScrollController =
       ItemScrollController();
+  final ItemScrollController _cardsScrollController = ItemScrollController();
   final ItemPositionsListener _continuousPositionsListener =
       ItemPositionsListener.create();
   final GlobalKey _activeAyahKey = GlobalKey();
@@ -1389,120 +1390,123 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ),
         ),
         Expanded(
-          child: SingleChildScrollView(
+          child: ScrollablePositionedList.builder(
+            itemScrollController: _cardsScrollController,
+            initialScrollIndex: _activeAyahIndex.clamp(
+              0,
+              (_activeSurah.ayahs.length - 1).clamp(0, 9999),
+            ),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            child: Column(
-              children: List.generate(_activeSurah.ayahs.length, (index) {
-                final ayah = _activeSurah.ayahs[index];
-                final isActive = index == _activeAyahIndex;
-                final isBookmarked =
-                    state.isBookmarked(_activeSurah.id, ayah.numberInSurah);
-                final alignment =
-                    _alignments['${_activeSurah.id}:${ayah.numberInSurah}'];
+            itemCount: _activeSurah.ayahs.length,
+            itemBuilder: (context, index) {
+              final ayah = _activeSurah.ayahs[index];
+              final isActive = index == _activeAyahIndex;
+              final isBookmarked =
+                  state.isBookmarked(_activeSurah.id, ayah.numberInSurah);
+              final alignment =
+                  _alignments['${_activeSurah.id}:${ayah.numberInSurah}'];
 
-                return GestureDetector(
-                  key: isActive ? _activeAyahKey : null,
-                  onTap: () {
-                    setState(() {
-                      _activeAyahIndex = index;
-                      _currentPageNumber = ayah.page;
-                    });
-                    state.updateLastRead(
-                      surahId: _activeSurah.id,
-                      ayahNumber: ayah.numberInSurah,
-                      page: ayah.page,
-                    );
-                  },
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: isActive
-                          ? AppColors.heroEmerald.withValues(alpha: 0.35)
-                          : AppColors.surface,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isActive ? AppColors.mint : AppColors.border,
-                        width: isActive ? 1.4 : 1,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceElevated,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                'الآية ${ayah.numberInSurah}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.mint,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => state.toggleBookmark(
-                                    surah: _activeSurah,
-                                    ayah: ayah,
-                                  ),
-                                  icon: Icon(
-                                    isBookmarked
-                                        ? Icons.bookmark_rounded
-                                        : Icons.bookmark_border_rounded,
-                                    color: isBookmarked
-                                        ? AppColors.gold
-                                        : AppColors.textMuted,
-                                    size: 20,
-                                  ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () {
-                                    setState(() => _activeAyahIndex = index);
-                                    _audioService.playSurahFromAyah(
-                                      reciter: reciter,
-                                      surah: _activeSurah,
-                                      startAyahIndex: index,
-                                    );
-                                  },
-                                  icon: const Icon(
-                                    Icons.play_circle_outline_rounded,
-                                    color: AppColors.gold,
-                                    size: 22,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        _buildAyahText(
-                          surahId: _activeSurah.id,
-                          ayah: ayah,
-                          fontSize: state.quranFontSize,
-                          alignment: alignment,
-                          isActiveAyah: isActive,
-                          hideUnrevealed: _mode == ReaderMode.hideMemorize,
-                        ),
-                      ],
+              return GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _activeAyahIndex = index;
+                    _currentPageNumber = ayah.page;
+                  });
+                  state.updateLastRead(
+                    surahId: _activeSurah.id,
+                    ayahNumber: ayah.numberInSurah,
+                    page: ayah.page,
+                  );
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? AppColors.heroEmerald.withValues(alpha: 0.35)
+                        : AppColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isActive ? AppColors.mint : AppColors.border,
+                      width: isActive ? 1.4 : 1,
                     ),
                   ),
-                );
-              }),
-            ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceElevated,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'الآية ${ayah.numberInSurah}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.mint,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => state.toggleBookmark(
+                                  surah: _activeSurah,
+                                  ayah: ayah,
+                                ),
+                                icon: Icon(
+                                  isBookmarked
+                                      ? Icons.bookmark_rounded
+                                      : Icons.bookmark_border_rounded,
+                                  color: isBookmarked
+                                      ? AppColors.gold
+                                      : AppColors.textMuted,
+                                  size: 20,
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () {
+                                  setState(() => _activeAyahIndex = index);
+                                  _audioService.playSurahFromAyah(
+                                    reciter: reciter,
+                                    surah: _activeSurah,
+                                    startAyahIndex: index,
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.play_circle_outline_rounded,
+                                  color: AppColors.gold,
+                                  size: 22,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _buildAyahText(
+                        surahId: _activeSurah.id,
+                        ayah: ayah,
+                        fontSize: state.quranFontSize,
+                        alignment: alignment,
+                        isActiveAyah: isActive,
+                        hideUnrevealed: _mode == ReaderMode.hideMemorize,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ],
@@ -1517,7 +1521,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
     required bool isActiveAyah,
     required bool hideUnrevealed,
   }) {
-    final words = ArabicNormalizer.splitWords(_cleanAyahText(surahId, ayah));
+    final cleanText = _cleanAyahText(surahId, ayah);
+    // Fast path for non-active, unaligned cards: single Text widget instead of 50+ Wrap children
+    if (alignment == null && !hideUnrevealed && !isActiveAyah) {
+      return Text(
+        cleanText,
+        style: AppTheme.quranTextStyle(fontSize: fontSize),
+      );
+    }
+
+    final words = ArabicNormalizer.splitWords(cleanText);
     int? nextWordIndex;
     if (isActiveAyah && (_isListening || alignment != null)) {
       if (alignment == null) {

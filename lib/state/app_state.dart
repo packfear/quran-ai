@@ -51,9 +51,10 @@ class AppState extends ChangeNotifier {
   MushafDisplayMode mushafDisplayMode = MushafDisplayMode.cards;
   RecitationEngine recitationEngine = RecitationEngine.tarteelWhisper;
 
-  // Mistakes & Bookmarks
+  // Mistakes, Bookmarks & Smart Goals
   List<MistakeRecord> mistakes = [];
   List<BookmarkItem> bookmarks = [];
+  List<SmartGoal> smartGoals = [];
 
   AppState({
     required this.repository,
@@ -146,6 +147,34 @@ class AppState extends ChangeNotifier {
       bookmarks = list
           .map((e) => BookmarkItem.fromJson(e as Map<String, dynamic>))
           .toList();
+    }
+
+    final goalsStr = prefs.getString('smartGoals');
+    if (goalsStr != null) {
+      final list = jsonDecode(goalsStr) as List<dynamic>;
+      smartGoals = list
+          .map((e) => SmartGoal.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } else {
+      smartGoals = [
+        SmartGoal(
+          id: 'default-kahf',
+          title: 'سورة الكهف كل جمعة',
+          category: SmartGoalCategory.read,
+          frequency: SmartGoalFrequency.friday,
+          targetSurahId: 18,
+          createdAt: DateTime.now(),
+        ),
+        SmartGoal(
+          id: 'default-juz30',
+          title: 'مراجعة الجزء 30',
+          category: SmartGoalCategory.review,
+          frequency: SmartGoalFrequency.weekly,
+          targetSurahId: 78,
+          targetJuz: 30,
+          createdAt: DateTime.now(),
+        ),
+      ];
     }
 
     if (!skipAssetLoad) {
@@ -313,6 +342,56 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('recitationEngine', engine.index);
+  }
+
+  Future<void> addSmartGoal({
+    required String title,
+    required SmartGoalCategory category,
+    required SmartGoalFrequency frequency,
+    int? targetSurahId,
+    int? targetJuz,
+  }) async {
+    smartGoals.insert(
+      0,
+      SmartGoal(
+        id: 'goal-${DateTime.now().millisecondsSinceEpoch}',
+        title: title.trim(),
+        category: category,
+        frequency: frequency,
+        targetSurahId: targetSurahId,
+        targetJuz: targetJuz,
+        createdAt: DateTime.now(),
+      ),
+    );
+    notifyListeners();
+    await _persistSmartGoals();
+  }
+
+  Future<void> toggleSmartGoalCompletion(String goalId) async {
+    final idx = smartGoals.indexWhere((g) => g.id == goalId);
+    if (idx < 0) return;
+    final goal = smartGoals[idx];
+    final now = DateTime.now();
+    final done = goal.isCompletedForPeriod(now);
+    smartGoals[idx] = done
+        ? goal.copyWith(clearCompleted: true)
+        : goal.copyWith(lastCompletedKey: goal.currentPeriodKey(now));
+    notifyListeners();
+    await _persistSmartGoals();
+  }
+
+  Future<void> deleteSmartGoal(String goalId) async {
+    smartGoals.removeWhere((g) => g.id == goalId);
+    notifyListeners();
+    await _persistSmartGoals();
+  }
+
+  Future<void> _persistSmartGoals() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'smartGoals',
+      jsonEncode(smartGoals.map((g) => g.toJson()).toList()),
+    );
   }
 
   Future<void> updateSettings({

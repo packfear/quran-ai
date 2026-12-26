@@ -182,9 +182,27 @@ void main() {
       );
 
       expect(repo.getAyahsForPage(2).length, 1);
+      final voiceHits = repo.voiceSearchAyahs('الم');
+      expect(voiceHits.length, 1);
+      expect(voiceHits.first.surah.id, 2);
 
       final appState = AppState(repository: repo);
       await appState.initialize(skipAssetLoad: true);
+
+      // Test SmartGoals CRUD
+      final initialGoals = appState.smartGoals.length;
+      await appState.addSmartGoal(
+        title: 'سورة الملك قبل النوم',
+        category: SmartGoalCategory.read,
+        frequency: SmartGoalFrequency.daily,
+        targetSurahId: 67,
+      );
+      expect(appState.smartGoals.length, initialGoals + 1);
+      final addedId = appState.smartGoals.first.id;
+      await appState.toggleSmartGoalCompletion(addedId);
+      expect(appState.smartGoals.first.isCompletedForPeriod(DateTime.now()), isTrue);
+      await appState.deleteSmartGoal(addedId);
+      expect(appState.smartGoals.length, initialGoals);
 
       expect(appState.mushafDisplayMode, MushafDisplayMode.cards);
       await appState.setMushafDisplayMode(MushafDisplayMode.paperContinuous);

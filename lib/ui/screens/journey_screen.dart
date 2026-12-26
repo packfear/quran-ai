@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/screens/reader_screen.dart';
 
 class JourneyScreen extends StatelessWidget {
   const JourneyScreen({super.key});
@@ -196,6 +198,10 @@ class JourneyScreen extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+
+          // Smart Goals Section
+          _SmartGoalsSection(state: state),
           const SizedBox(height: 14),
 
           // 17-week Activity Heatmap
@@ -602,3 +608,309 @@ class _JourneyMetricCard extends StatelessWidget {
     );
   }
 }
+
+class _SmartGoalsSection extends StatelessWidget {
+  final AppState state;
+
+  const _SmartGoalsSection({required this.state});
+
+  void _showAddGoalDialog(BuildContext context) {
+    final titleCtrl = TextEditingController();
+    var category = SmartGoalCategory.read;
+    var frequency = SmartGoalFrequency.daily;
+    int? targetSurahId;
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: AppColors.surface,
+              title: const Text('إضافة هدف ذكي'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'قوالب سريعة:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ActionChip(
+                          label: const Text('سورة الكهف كل جمعة'),
+                          onPressed: () {
+                            setDialogState(() {
+                              titleCtrl.text = 'سورة الكهف كل جمعة';
+                              category = SmartGoalCategory.read;
+                              frequency = SmartGoalFrequency.friday;
+                              targetSurahId = 18;
+                            });
+                          },
+                        ),
+                        ActionChip(
+                          label: const Text('مراجعة الجزء 30'),
+                          onPressed: () {
+                            setDialogState(() {
+                              titleCtrl.text = 'مراجعة الجزء 30';
+                              category = SmartGoalCategory.review;
+                              frequency = SmartGoalFrequency.weekly;
+                              targetSurahId = 78;
+                            });
+                          },
+                        ),
+                        ActionChip(
+                          label: const Text('حفظ وجه يومياً'),
+                          onPressed: () {
+                            setDialogState(() {
+                              titleCtrl.text = 'حفظ وجه يومياً';
+                              category = SmartGoalCategory.memorize;
+                              frequency = SmartGoalFrequency.daily;
+                              targetSurahId = state.lastSurahId;
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: titleCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'عنوان الهدف',
+                        hintText: 'مثال: مراجعة سورة الملك',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'نوع الهدف',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final c in SmartGoalCategory.values)
+                          ChoiceChip(
+                            label: Text(switch (c) {
+                              SmartGoalCategory.memorize => 'حفظ',
+                              SmartGoalCategory.review => 'مراجعة',
+                              SmartGoalCategory.read => 'قراءة',
+                            }),
+                            selected: category == c,
+                            selectedColor: AppColors.mint,
+                            labelStyle: TextStyle(
+                              color: category == c
+                                  ? AppColors.background
+                                  : AppColors.textPrimary,
+                            ),
+                            onSelected: (_) => setDialogState(() => category = c),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'التكرار',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final f in SmartGoalFrequency.values)
+                          ChoiceChip(
+                            label: Text(switch (f) {
+                              SmartGoalFrequency.daily => 'يومياً',
+                              SmartGoalFrequency.friday => 'كل جمعة',
+                              SmartGoalFrequency.weekly => 'أسبوعياً',
+                            }),
+                            selected: frequency == f,
+                            selectedColor: AppColors.gold,
+                            labelStyle: TextStyle(
+                              color: frequency == f
+                                  ? AppColors.background
+                                  : AppColors.textPrimary,
+                            ),
+                            onSelected: (_) =>
+                                setDialogState(() => frequency = f),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    if (titleCtrl.text.trim().isEmpty) return;
+                    state.addSmartGoal(
+                      title: titleCtrl.text,
+                      category: category,
+                      frequency: frequency,
+                      targetSurahId: targetSurahId,
+                    );
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('حفظ الهدف'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'أهداف ذكية',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    'للحفظ والمراجعة والقراءة',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              FilledButton.tonalIcon(
+                onPressed: () => _showAddGoalDialog(context),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('هدف جديد'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (state.smartGoals.isEmpty)
+            const Text(
+              'لا توجد أهداف مخصصة بعد. أضف هدفاً مثل "سورة الكهف كل جمعة".',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+            )
+          else
+            ...state.smartGoals.map((goal) {
+              final done = goal.isCompletedForPeriod(now);
+              final catColor = switch (goal.category) {
+                SmartGoalCategory.memorize => AppColors.mint,
+                SmartGoalCategory.review => AppColors.gold,
+                SmartGoalCategory.read => AppColors.textSecondary,
+              };
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: done
+                        ? AppColors.mint.withValues(alpha: 0.45)
+                        : AppColors.border,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Checkbox(
+                      value: done,
+                      activeColor: AppColors.mint,
+                      onChanged: (_) =>
+                          state.toggleSmartGoalCompletion(goal.id),
+                    ),
+                    Expanded(
+                      child: InkWell(
+                        onTap: goal.targetSurahId == null
+                            ? null
+                            : () {
+                                final surah = state.repository
+                                    .getSurah(goal.targetSurahId!);
+                                if (surah != null) {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => ReaderScreen(surah: surah),
+                                    ),
+                                  );
+                                }
+                              },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              goal.title,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14.5,
+                                decoration: done
+                                    ? TextDecoration.lineThrough
+                                    : TextDecoration.none,
+                                color: done
+                                    ? AppColors.textMuted
+                                    : AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${goal.categoryLabel} • ${goal.frequencyLabel}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: catColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => state.deleteSmartGoal(goal.id),
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 19,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+}
+

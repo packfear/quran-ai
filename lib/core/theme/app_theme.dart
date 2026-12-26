@@ -84,8 +84,12 @@ class AppTheme {
     );
   }
 
+  static String? _quranFontFamily;
+
   static TextStyle quranTextStyle({double fontSize = 24, Color? color}) {
-    return GoogleFonts.amiriQuran(
+    _quranFontFamily ??= GoogleFonts.amiriQuran().fontFamily;
+    return TextStyle(
+      fontFamily: _quranFontFamily,
       fontSize: fontSize,
       height: 2.0,
       color: color ?? AppColors.textPrimary,

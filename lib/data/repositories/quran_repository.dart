@@ -13,6 +13,7 @@ class AyahSearchResult {
 class QuranRepository {
   List<Surah> _surahs = [];
   List<Reciter> _reciters = [];
+  final Map<int, List<AyahSearchResult>> _pageCache = {};
   bool _loaded = false;
 
   bool get isLoaded => _loaded;
@@ -34,6 +35,7 @@ class QuranRepository {
         .map((e) => Reciter.fromJson(e as Map<String, dynamic>))
         .toList();
 
+    _buildPageCache();
     _loaded = true;
   }
 
@@ -44,7 +46,19 @@ class QuranRepository {
   }) {
     _surahs = surahs;
     _reciters = reciters;
+    _buildPageCache();
     _loaded = true;
+  }
+
+  void _buildPageCache() {
+    _pageCache.clear();
+    for (final surah in _surahs) {
+      for (final ayah in surah.ayahs) {
+        _pageCache
+            .putIfAbsent(ayah.page, () => [])
+            .add(AyahSearchResult(surah: surah, ayah: ayah));
+      }
+    }
   }
 
   Surah? getSurah(int id) {
@@ -54,17 +68,9 @@ class QuranRepository {
     return null;
   }
 
-  /// Returns all ayahs belonging to a specific Madinah Mushaf page (1..604).
+  /// Returns all ayahs belonging to a specific Madinah Mushaf page (1..604) in O(1).
   List<AyahSearchResult> getAyahsForPage(int page) {
-    final results = <AyahSearchResult>[];
-    for (final surah in _surahs) {
-      for (final ayah in surah.ayahs) {
-        if (ayah.page == page) {
-          results.add(AyahSearchResult(surah: surah, ayah: ayah));
-        }
-      }
-    }
-    return results;
+    return _pageCache[page] ?? const [];
   }
 
   List<Surah> searchSurahs(String query) {
@@ -94,6 +100,56 @@ class QuranRepository {
       }
     }
     return results;
+  }
+
+  /// Shazam-for-Quran voice search: finds the most likely Ayahs matching a
+  /// spoken Arabic phrase using normalized substring + fuzzy Levenshtein token matching.
+  List<AyahSearchResult> voiceSearchAyahs(
+    String spokenPhrase, {
+    int limit = 10,
+  }) {
+    final normQuery = ArabicNormalizer.normalizeSpoken(spokenPhrase);
+    final queryWords = ArabicNormalizer.splitWords(normQuery);
+    if (queryWords.isEmpty) return const [];
+
+    final scored = <(double, AyahSearchResult)>[];
+
+    for (final surah in _surahs) {
+      for (final ayah in surah.ayahs) {
+        final normAyah = ArabicNormalizer.normalize(ayah.text);
+        if (normAyah.contains(normQuery) && normQuery.length >= 4) {
+          scored.add((2.0, AyahSearchResult(surah: surah, ayah: ayah)));
+          continue;
+        }
+
+        final ayahWords = ArabicNormalizer.splitWords(normAyah);
+        if (ayahWords.isEmpty) continue;
+
+        var matched = 0.0;
+        for (final qw in queryWords) {
+          var bestWordSim = 0.0;
+          for (final aw in ayahWords) {
+            if (aw == qw) {
+              bestWordSim = 1.0;
+              break;
+            }
+            final sim = ArabicNormalizer.similarity(qw, aw);
+            if (sim > bestWordSim) bestWordSim = sim;
+          }
+          if (bestWordSim >= 0.72) {
+            matched += bestWordSim;
+          }
+        }
+
+        final score = matched / queryWords.length;
+        if (score >= 0.55) {
+          scored.add((score, AyahSearchResult(surah: surah, ayah: ayah)));
+        }
+      }
+    }
+
+    scored.sort((a, b) => b.$1.compareTo(a.$1));
+    return scored.take(limit).map((e) => e.$2).toList();
   }
 
   /// Returns the first Surah & Ayah for each Juz (1..30).
