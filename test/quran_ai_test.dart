@@ -1,19 +1,14 @@
-import 'dart:convert';
-import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
-import 'package:quran_ai/data/services/hybrid_ai_service.dart';
 import 'package:quran_ai/data/services/mutashabihat_service.dart';
 import 'package:quran_ai/main.dart';
 import 'package:quran_ai/state/app_state.dart';
 
 void main() {
-  group('ArabicNormalizer & RecitationAligner', () {
+  group('ArabicNormalizer & RecitationAligner (DP Levenshtein)', () {
     test('normalizes Uthmani diacritics and Alef variants', () {
       const uthmani = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
       final normalized = ArabicNormalizer.normalize(uthmani);
@@ -33,7 +28,6 @@ void main() {
 
     test('detects wrong word and skipped/missed word', () {
       const expected = 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ';
-      // Skipped "لله"
       const spokenSkipped = 'الحمد رب العالمين';
       final skippedRes = RecitationAligner.align(
         expectedUthmaniText: expected,
@@ -42,7 +36,6 @@ void main() {
       expect(skippedRes[1].status, WordMatchStatus.missed);
       expect(skippedRes[2].status, WordMatchStatus.correct);
 
-      // Wrong word instead of "رب"
       const spokenWrong = 'الحمد لله مالك العالمين';
       final wrongRes = RecitationAligner.align(
         expectedUthmaniText: expected,
@@ -80,7 +73,6 @@ void main() {
         'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
         'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ',
       ];
-      // User starts with extra word "اعوذ" or skips "الرحيم" then recites Ayah 2
       final multi = RecitationAligner.alignAcrossAyahs(
         ayahTexts: ayahs,
         startAyahIndex: 0,
@@ -123,53 +115,8 @@ void main() {
     });
   });
 
-  group('HybridTarteelAiService', () {
-    test('uses Tarteel Whisper router endpoint when token provided and falls back cleanly', () async {
-      final mockClient = MockClient((request) async {
-        expect(request.url.toString(), HybridTarteelAiService.tarteelModelEndpoint);
-        expect(request.headers['Authorization'], 'Bearer hf_test_token');
-        return http.Response.bytes(
-          utf8.encode(jsonEncode({'text': 'قل هو الله أحد'})),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      });
-
-      final service = HybridTarteelAiService(client: mockClient);
-      final res = await service.transcribeWithTarteelOrFallback(
-        audioBytes: Uint8List.fromList([1, 2, 3, 4]),
-        localTranscriptFallback: 'fallback',
-        huggingFaceToken: 'hf_test_token',
-        mode: AiEngineMode.hybridTarteel,
-      );
-      expect(res.usedTarteelCloud, isTrue);
-      expect(res.text, 'قل هو الله أحد');
-
-      final unauthorizedClient = MockClient(
-        (_) async => http.Response('Unauthorized', 401),
-      );
-      final errService = HybridTarteelAiService(client: unauthorizedClient);
-      final errRes = await errService.transcribeWithTarteelOrFallback(
-        audioBytes: Uint8List.fromList([1, 2, 3, 4]),
-        localTranscriptFallback: 'fallback',
-        huggingFaceToken: 'hf_bad',
-        mode: AiEngineMode.hybridTarteel,
-      );
-      expect(errRes.usedTarteelCloud, isFalse);
-      expect(errRes.errorMessage, isNotNull);
-
-      final offlineRes = await service.transcribeWithTarteelOrFallback(
-        audioBytes: Uint8List.fromList([1, 2, 3, 4]),
-        localTranscriptFallback: 'قل هو الله احد',
-        mode: AiEngineMode.localOffline,
-      );
-      expect(offlineRes.usedTarteelCloud, isFalse);
-      expect(offlineRes.text, 'قل هو الله احد');
-    });
-  });
-
-  group('QuranAiApp Widget Smoke Test', () {
-    testWidgets('renders 4 navigation tabs and core Arabic UI', (tester) async {
+  group('QuranAiApp Widget & State Tests', () {
+    testWidgets('renders 4 navigation tabs and switches Mushaf modes & RecitationEngine', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final repo = QuranRepository();
       repo.loadFromMemory(
@@ -214,6 +161,10 @@ void main() {
       expect(appState.mushafDisplayMode, MushafDisplayMode.paperPaged);
       await appState.setMushafDisplayMode(MushafDisplayMode.cards);
 
+      expect(appState.recitationEngine, RecitationEngine.tarteelWhisper);
+      await appState.setRecitationEngine(RecitationEngine.localSpeech);
+      expect(appState.recitationEngine, RecitationEngine.localSpeech);
+
       await tester.pumpWidget(QuranAiApp(appState: appState));
       await tester.pumpAndSettle();
 
@@ -224,12 +175,10 @@ void main() {
       expect(find.text('المراجعة'), findsOneWidget);
       expect(find.text('رحلتي'), findsOneWidget);
 
-      // Navigate to Review tab
       await tester.tap(find.text('المراجعة'));
       await tester.pumpAndSettle();
       expect(find.text('لا توجد أخطاء بعد'), findsOneWidget);
 
-      // Navigate to Journey tab
       await tester.tap(find.text('رحلتي'));
       await tester.pumpAndSettle();
       expect(find.text('السلسلة الحالية'), findsOneWidget);

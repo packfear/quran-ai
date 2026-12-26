@@ -1,32 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
-import 'package:quran_ai/data/services/hybrid_ai_service.dart';
 import 'package:quran_ai/state/app_state.dart';
 
-class SettingsScreen extends StatefulWidget {
+class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
-
-  @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
-}
-
-class _SettingsScreenState extends State<SettingsScreen> {
-  late TextEditingController _tokenController;
-
-  @override
-  void initState() {
-    super.initState();
-    _tokenController = TextEditingController(
-      text: context.read<AppState>().huggingFaceToken,
-    );
-  }
-
-  @override
-  void dispose() {
-    _tokenController.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +16,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.all(20),
         children: [
           const Text(
-            'نموذج التسميع القرآني دون إنترنت (Tarteel Whisper)',
+            'اختيار محرك التسميع',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
@@ -46,6 +24,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RadioListTile<RecitationEngine>(
+                  contentPadding: EdgeInsets.zero,
+                  value: RecitationEngine.tarteelWhisper,
+                  groupValue: state.recitationEngine,
+                  activeColor: AppColors.mint,
+                  title: const Text('محرك ترتيل (whisper-base-ar-quran)'),
+                  subtitle: const Text(
+                    'نموذج قرآني متخصص يعمل على الجهاز دون إنترنت بدقة عالية.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) state.setRecitationEngine(v);
+                  },
+                ),
+                RadioListTile<RecitationEngine>(
+                  contentPadding: EdgeInsets.zero,
+                  value: RecitationEngine.localSpeech,
+                  groupValue: state.recitationEngine,
+                  activeColor: AppColors.mint,
+                  title: const Text('المحرك المحلي (تعرّف أندرويد الصوتي)'),
+                  subtitle: const Text(
+                    'يعمل فوراً عبر التعرّف الصوتي المدمج في الجهاز + Levenshtein Distance.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) state.setRecitationEngine(v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Tarteel Whisper Model Download Card
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -76,7 +98,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'whisper-base-ar-quran (q8_0 • 81 MB)',
+                            'ملف محرك ترتيل (81 MB)',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 14,
@@ -85,7 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           Text(
                             state.whisperModelReady
                                 ? 'مثبّت على الهاتف ويعمل 100% دون إنترنت'
-                                : 'يعمل مباشرةً على الهاتف بدقة قرآنية عالية ومجاناً',
+                                : 'حمّله مرة واحدة لتشغيل محرك ترتيل',
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
@@ -137,75 +159,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ? null
                           : state.downloadWhisperModel,
                       icon: const Icon(Icons.download_rounded, size: 18),
-                      label: const Text('تحميل النموذج الآن (81 MB)'),
+                      label: const Text('تحميل محرك ترتيل الآن (81 MB)'),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.mint,
                         foregroundColor: AppColors.background,
                       ),
                     ),
                   ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
-
-          const Text(
-            'الذكاء الاصطناعي للتسميع (Hybrid)',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: AppColors.mint,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                RadioListTile<AiEngineMode>(
-                  contentPadding: EdgeInsets.zero,
-                  value: AiEngineMode.hybridTarteel,
-                  groupValue: state.aiEngineMode,
-                  activeColor: AppColors.mint,
-                  title: const Text('هجين: Tarteel AI + المحرك المحلي'),
-                  subtitle: const Text(
-                    'يستخدم نموذج tarteel-ai/whisper-base-ar-quran مجاناً عند الاتصال بالإنترنت، ويعود للمحرك المحلي تلقائياً دون إنترنت.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                  onChanged: (v) {
-                    if (v != null) state.updateSettings(engineMode: v);
-                  },
-                ),
-                RadioListTile<AiEngineMode>(
-                  contentPadding: EdgeInsets.zero,
-                  value: AiEngineMode.localOffline,
-                  groupValue: state.aiEngineMode,
-                  activeColor: AppColors.mint,
-                  title: const Text('المحرك المحلي فقط (دون إنترنت)'),
-                  subtitle: const Text(
-                    'تعرّف صوتي محلي + مطابقة قرآنية فورية بالكامل على الجهاز.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                  onChanged: (v) {
-                    if (v != null) state.updateSettings(engineMode: v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _tokenController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Hugging Face Token (اختياري ومجاني)',
-                    hintText: 'hf_...',
-                  ),
-                  onChanged: (val) => state.updateSettings(hfToken: val),
-                ),
               ],
             ),
           ),
@@ -276,7 +236,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: MushafDisplayMode.paperContinuous,
                   groupValue: state.mushafDisplayMode,
                   activeColor: AppColors.mint,
-                  title: const Text('مصحف ورقي متصل (مع فواصل الصفحات)'),
+                  title: const Text('مصحف ورقي متصل (جميع السور متصلة)'),
                   onChanged: (v) {
                     if (v != null) state.setMushafDisplayMode(v);
                   },

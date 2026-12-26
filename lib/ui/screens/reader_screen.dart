@@ -1,19 +1,16 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:whisper_ggml/whisper_ggml.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/services/audio_player_service.dart';
-import 'package:quran_ai/data/services/hybrid_ai_service.dart';
 import 'package:quran_ai/state/app_state.dart';
 
 enum ReaderMode { read, reciteAi, hideMemorize, listen }
@@ -36,11 +33,15 @@ class ReaderScreen extends StatefulWidget {
 
 class _ReaderScreenState extends State<ReaderScreen> {
   late ReaderMode _mode;
+  late Surah _activeSurah;
   late int _activeAyahIndex;
   late int _currentPageNumber;
   late PageController _pageController;
+  final ItemScrollController _continuousScrollController =
+      ItemScrollController();
+  final ItemPositionsListener _continuousPositionsListener =
+      ItemPositionsListener.create();
   final GlobalKey _activeAyahKey = GlobalKey();
-  final Map<int, GlobalKey> _pageKeys = {};
   Timer? _scrollSaveTimer;
 
   // Speech & Recording
@@ -51,19 +52,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _speechAvailable = false;
   bool _isListening = false;
   bool _usingLocalSpeech = false;
-  bool _usingOnDeviceWhisper = false;
+  bool _usingTarteelWhisper = false;
   bool _repeatMode = false;
 
   int _sessionStartAyahIndex = 0;
   String _committedTranscript = '';
   String _liveTurnTranscript = '';
-  String _aiSourceStatus = 'المحرك المحلي • دون إنترنت';
-  Timer? _hybridChunkTimer;
-  int _chunkCounter = 0;
-  bool _isProcessingChunk = false;
+  String _aiSourceStatus = 'محرك ترتيل • جاهز';
 
-  // Word alignment results per ayah index (in current surah)
-  final Map<int, List<WordAlignmentResult>> _alignments = {};
+  /// Word alignment results keyed by "surahId:ayahNumber"
+  final Map<String, List<WordAlignmentResult>> _alignments = {};
 
   // Audio player
   final AudioPlayerService _audioService = AudioPlayerService();
@@ -84,27 +82,36 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _activeSurah = widget.surah;
     _activeAyahIndex =
-        (widget.initialAyahNumber - 1).clamp(0, widget.surah.ayahs.length - 1);
-    final initialAyah = widget.surah.ayahs[_activeAyahIndex];
+        (widget.initialAyahNumber - 1).clamp(0, _activeSurah.ayahs.length - 1);
+    final initialAyah = _activeSurah.ayahs[_activeAyahIndex];
     _currentPageNumber = initialAyah.page;
-    _pageController = PageController(initialPage: (_currentPageNumber - 1).clamp(0, 603));
+    _pageController =
+        PageController(initialPage: (_currentPageNumber - 1).clamp(0, 603));
+
+    _continuousPositionsListener.itemPositions
+        .addListener(_onContinuousScrollPositionsChanged);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<AppState>().updateLastRead(
-            surahId: widget.surah.id,
-            ayahNumber: initialAyah.numberInSurah,
-            page: initialAyah.page,
-          );
+      final state = context.read<AppState>();
+      _aiSourceStatus = state.recitationEngine == RecitationEngine.tarteelWhisper
+          ? 'محرك ترتيل • جاهز'
+          : 'المحرك المحلي • جاهز';
+      state.updateLastRead(
+        surahId: _activeSurah.id,
+        ayahNumber: initialAyah.numberInSurah,
+        page: initialAyah.page,
+      );
       _scrollToActiveAyah();
       _initSpeech();
     });
 
     _audioService.currentIndexStream.listen((idx) {
-      if (idx != null && mounted && idx < widget.surah.ayahs.length) {
+      if (idx != null && mounted && idx < _activeSurah.ayahs.length) {
         setState(() {
           _activeAyahIndex = idx;
-          _currentPageNumber = widget.surah.ayahs[idx].page;
+          _currentPageNumber = _activeSurah.ayahs[idx].page;
         });
       }
     });
@@ -118,12 +125,45 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
   }
 
+  void _onContinuousScrollPositionsChanged() {
+    final positions = _continuousPositionsListener.itemPositions.value;
+    if (positions.isEmpty) return;
+
+    // Pick the topmost visible page item
+    final visible = positions
+        .where((p) => p.itemTrailingEdge > 0.15)
+        .toList()
+      ..sort((a, b) => a.index.compareTo(b.index));
+    if (visible.isEmpty) return;
+
+    final topPage = visible.first.index + 1;
+    if (topPage == _currentPageNumber) return;
+
+    _scrollSaveTimer?.cancel();
+    _scrollSaveTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      final state = context.read<AppState>();
+      final pageAyahs = state.repository.getAyahsForPage(topPage);
+      if (pageAyahs.isEmpty) return;
+      final first = pageAyahs.first;
+      setState(() {
+        _currentPageNumber = topPage;
+        _activeSurah = first.surah;
+        _activeAyahIndex =
+            (first.ayah.numberInSurah - 1).clamp(0, first.surah.ayahs.length - 1);
+      });
+      state.updateLastRead(
+        surahId: first.surah.id,
+        ayahNumber: first.ayah.numberInSurah,
+        page: topPage,
+      );
+    });
+  }
+
   void _scrollToActiveAyah() {
     Future.delayed(const Duration(milliseconds: 100), () {
       if (!mounted) return;
-      final ctx =
-          _activeAyahKey.currentContext ??
-          _pageKeys[_currentPageNumber]?.currentContext;
+      final ctx = _activeAyahKey.currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(
           ctx,
@@ -142,8 +182,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
               mounted &&
               _isListening &&
               _usingLocalSpeech) {
-            // Commit current turn words and seamlessly restart listening so
-            // Android doesn't stop after the first pause between ayahs.
             if (_liveTurnTranscript.trim().isNotEmpty) {
               _committedTranscript =
                   '$_committedTranscript $_liveTurnTranscript'.trim();
@@ -158,7 +196,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
         },
         onError: (err) {
           if (mounted && _isListening && _usingLocalSpeech) {
-            // Recover from Android speech_timeout / no_match seamlessly
             if (err.errorMsg == 'error_speech_timeout' ||
                 err.errorMsg == 'error_no_match') {
               Future.delayed(const Duration(milliseconds: 200), () {
@@ -168,7 +205,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               });
             } else {
               setState(() {
-                _aiSourceStatus = 'تنبيه التعرّف الصوتي: ${err.errorMsg}';
+                _aiSourceStatus = 'تنبيه المحرك المحلي: ${err.errorMsg}';
                 _isListening = false;
               });
             }
@@ -185,7 +222,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   @override
   void dispose() {
     _scrollSaveTimer?.cancel();
-    _hybridChunkTimer?.cancel();
+    _continuousPositionsListener.itemPositions
+        .removeListener(_onContinuousScrollPositionsChanged);
     _whisperPartialsSub?.cancel();
     _whisperSession?.stop();
     _pageController.dispose();
@@ -205,26 +243,31 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Future<void> _startRecitation() async {
     final state = context.read<AppState>();
-    final useOnDeviceWhisper = state.whisperModelReady;
-    final useCloudRecorder = !useOnDeviceWhisper &&
-        state.aiEngineMode == AiEngineMode.hybridTarteel &&
-        state.huggingFaceToken.trim().isNotEmpty;
+    final isTarteel =
+        state.recitationEngine == RecitationEngine.tarteelWhisper;
+
+    if (isTarteel && !state.whisperModelReady) {
+      setState(() {
+        _isListening = false;
+        _aiSourceStatus =
+            'يرجى تحميل محرك ترتيل (81 MB) من الإعدادات أو التبديل للمحرك المحلي';
+      });
+      return;
+    }
 
     setState(() {
       _isListening = true;
       _sessionStartAyahIndex = _activeAyahIndex;
       _committedTranscript = '';
       _liveTurnTranscript = '';
-      _usingOnDeviceWhisper = useOnDeviceWhisper;
-      _usingLocalSpeech = !useOnDeviceWhisper && !useCloudRecorder;
-      _aiSourceStatus = useOnDeviceWhisper
-          ? 'whisper-base-ar-quran • يعمل على الجهاز دون إنترنت'
-          : (useCloudRecorder
-              ? 'جاري التسميع المستمر عبر السحابة...'
-              : 'جاري التسميع المستمر بالمحرك المحلي...');
+      _usingTarteelWhisper = isTarteel;
+      _usingLocalSpeech = !isTarteel;
+      _aiSourceStatus = isTarteel
+          ? 'محرك ترتيل • جاري الاستماع...'
+          : 'المحرك المحلي • جاري الاستماع...';
     });
 
-    if (useOnDeviceWhisper) {
+    if (isTarteel) {
       try {
         final hasPerm = await _recorder.hasPermission();
         if (!hasPerm) {
@@ -244,8 +287,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ),
         );
         final prompt = _cleanAyahText(
-          widget.surah.id,
-          widget.surah.ayahs[_activeAyahIndex],
+          _activeSurah.id,
+          _activeSurah.ayahs[_activeAyahIndex],
         );
         final session = await state.whisperService.startLiveSession(
           pcm16Stream: pcmStream,
@@ -266,42 +309,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
         if (mounted) {
           setState(() {
             _isListening = false;
-            _aiSourceStatus = 'تعذّر تشغيل whisper-base-ar-quran: $e';
+            _aiSourceStatus = 'تعذّر تشغيل محرك ترتيل: $e';
           });
         }
       }
       return;
     }
 
-    if (useCloudRecorder) {
-      try {
-        final hasPerm = await _recorder.hasPermission();
-        if (!hasPerm) {
-          if (mounted) {
-            setState(() {
-              _isListening = false;
-              _aiSourceStatus = 'يرجى منح صلاحية الميكروفون للتسجيل';
-            });
-          }
-          return;
-        }
-        await _startNextHybridChunk();
-        _hybridChunkTimer?.cancel();
-        _hybridChunkTimer = Timer.periodic(
-          const Duration(seconds: 5),
-          (_) => _rotateAndTranscribeHybridChunk(),
-        );
-      } catch (_) {
-        if (mounted) {
-          setState(() {
-            _isListening = false;
-            _aiSourceStatus = 'تعذّر تشغيل الميكروفون للتسجيل';
-          });
-        }
-      }
-      return;
-    }
-
+    // Local Speech Engine
     if (!_speechAvailable) {
       await _initSpeech();
     }
@@ -311,7 +326,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         setState(() {
           _isListening = false;
           _aiSourceStatus =
-              'حمّل نموذج whisper-base-ar-quran (81 MB) من الإعدادات لتسميع أدق دون إنترنت';
+              'التعرّف الصوتي غير متاح على الجهاز — جرّب محرك ترتيل من الإعدادات';
         });
       }
       return;
@@ -343,79 +358,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
     } catch (_) {}
   }
 
-  Future<void> _startNextHybridChunk() async {
-    final dir = await getTemporaryDirectory();
-    _chunkCounter++;
-    final path = '${dir.path}/recitation_chunk_$_chunkCounter.wav';
-    await _recorder.start(
-      const RecordConfig(
-        encoder: AudioEncoder.wav,
-        sampleRate: 16000,
-        numChannels: 1,
-      ),
-      path: path,
-    );
-  }
-
-  Future<void> _rotateAndTranscribeHybridChunk() async {
-    if (!mounted || !_isListening || _isProcessingChunk) return;
-    _isProcessingChunk = true;
-    try {
-      final finishedPath = await _recorder.stop();
-      if (_isListening) {
-        await _startNextHybridChunk();
-      }
-      if (finishedPath != null && File(finishedPath).existsSync()) {
-        final bytes = await File(finishedPath).readAsBytes();
-        await _transcribeHybridBytes(bytes, persistResult: false);
-      }
-    } catch (_) {
-    } finally {
-      _isProcessingChunk = false;
-    }
-  }
-
-  Future<void> _transcribeHybridBytes(
-    Uint8List audioBytes, {
-    required bool persistResult,
-  }) async {
-    if (!mounted || audioBytes.isEmpty) return;
-    final state = context.read<AppState>();
-    final result = await state.aiService.transcribeWithTarteelOrFallback(
-      audioBytes: audioBytes,
-      localTranscriptFallback: '',
-      huggingFaceToken: state.huggingFaceToken,
-      mode: state.aiEngineMode,
-    );
-    if (!mounted) return;
-    setState(() {
-      _aiSourceStatus = result.sourceLabel;
-      if (result.text.isNotEmpty) {
-        _committedTranscript =
-            '$_committedTranscript ${result.text}'.trim();
-      }
-    });
-    if (_committedTranscript.isNotEmpty) {
-      await _evaluateContinuousSession(
-        _committedTranscript,
-        persistResult: persistResult,
-      );
-    }
-  }
-
   Future<void> _stopRecitation() async {
     if (!_isListening) return;
-    _hybridChunkTimer?.cancel();
     setState(() {
       _isListening = false;
-      if (_usingOnDeviceWhisper) {
-        _aiSourceStatus = 'جاري إنهاء التحقق عبر whisper-base-ar-quran...';
-      } else if (!_usingLocalSpeech) {
-        _aiSourceStatus = 'جاري تحليل المقطع الأخير...';
+      if (_usingTarteelWhisper) {
+        _aiSourceStatus = 'محرك ترتيل • جاري إنهاء التحقق...';
       }
     });
 
-    if (_usingOnDeviceWhisper) {
+    if (_usingTarteelWhisper) {
       try {
         await _recorder.stop();
         await _whisperPartialsSub?.cancel();
@@ -426,7 +378,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         setState(() {
           _committedTranscript = finalText;
           _aiSourceStatus = finalText.isNotEmpty
-              ? 'whisper-base-ar-quran • تم التحقق'
+              ? 'محرك ترتيل • تم التحقق'
               : 'لم يتم التقاط صوت واضح، حاول مجدداً';
         });
         if (finalText.isNotEmpty) {
@@ -434,45 +386,28 @@ class _ReaderScreenState extends State<ReaderScreen> {
         }
       } catch (e) {
         if (mounted) {
-          setState(() => _aiSourceStatus = 'خطأ في التحقق: $e');
+          setState(() => _aiSourceStatus = 'خطأ في محرك ترتيل: $e');
         }
       }
       return;
     }
 
-    if (_usingLocalSpeech) {
-      try {
-        await _speech.stop();
-      } catch (_) {}
-
-      final finalText =
-          '$_committedTranscript $_liveTurnTranscript'.trim();
-      if (!mounted) return;
-      setState(() {
-        _committedTranscript = finalText;
-        _liveTurnTranscript = '';
-        _aiSourceStatus = finalText.isNotEmpty
-            ? 'المحرك المحلي • تم التحقق'
-            : 'لم يتم التقاط صوت واضح، حاول مجدداً';
-      });
-      if (finalText.isNotEmpty) {
-        await _evaluateContinuousSession(finalText, persistResult: true);
-      }
-      return;
-    }
-
     try {
-      final path = await _recorder.stop();
-      if (path != null && File(path).existsSync()) {
-        final bytes = await File(path).readAsBytes();
-        await _transcribeHybridBytes(bytes, persistResult: true);
-      } else if (_committedTranscript.isNotEmpty) {
-        await _evaluateContinuousSession(
-          _committedTranscript,
-          persistResult: true,
-        );
-      }
+      await _speech.stop();
     } catch (_) {}
+
+    final finalText = '$_committedTranscript $_liveTurnTranscript'.trim();
+    if (!mounted) return;
+    setState(() {
+      _committedTranscript = finalText;
+      _liveTurnTranscript = '';
+      _aiSourceStatus = finalText.isNotEmpty
+          ? 'المحرك المحلي • تم التحقق'
+          : 'لم يتم التقاط صوت واضح، حاول مجدداً';
+    });
+    if (finalText.isNotEmpty) {
+      await _evaluateContinuousSession(finalText, persistResult: true);
+    }
   }
 
   Future<void> _evaluateContinuousSession(
@@ -480,8 +415,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     required bool persistResult,
   }) async {
     final state = context.read<AppState>();
-    final ayahTexts = widget.surah.ayahs
-        .map((a) => _cleanAyahText(widget.surah.id, a))
+    final ayahTexts = _activeSurah.ayahs
+        .map((a) => _cleanAyahText(_activeSurah.id, a))
         .toList();
     final multi = RecitationAligner.alignAcrossAyahs(
       ayahTexts: ayahTexts,
@@ -491,9 +426,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     final previousActive = _activeAyahIndex;
     setState(() {
-      _alignments.addAll(multi.alignments);
+      multi.alignments.forEach((ayahIdx, res) {
+        final ayah = _activeSurah.ayahs[ayahIdx];
+        _alignments['${_activeSurah.id}:${ayah.numberInSurah}'] = res;
+      });
       _activeAyahIndex = multi.activeAyahIndex;
-      _currentPageNumber = widget.surah.ayahs[_activeAyahIndex].page;
+      _currentPageNumber = _activeSurah.ayahs[_activeAyahIndex].page;
     });
 
     if (_activeAyahIndex != previousActive) {
@@ -507,6 +445,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
             curve: Curves.easeOut,
           );
         }
+      } else if (state.mushafDisplayMode ==
+              MushafDisplayMode.paperContinuous &&
+          _continuousScrollController.isAttached) {
+        _continuousScrollController.scrollTo(
+          index: (_currentPageNumber - 1).clamp(0, 603),
+          duration: const Duration(milliseconds: 300),
+        );
       } else {
         _scrollToActiveAyah();
       }
@@ -518,7 +463,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       final newMistakes = <MistakeRecord>[];
 
       multi.alignments.forEach((ayahIdx, aligned) {
-        final ayah = widget.surah.ayahs[ayahIdx];
+        final ayah = _activeSurah.ayahs[ayahIdx];
         for (final w in aligned) {
           if (w.status == WordMatchStatus.pending) continue;
           total++;
@@ -528,9 +473,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
               w.status == WordMatchStatus.missed) {
             newMistakes.add(
               MistakeRecord(
-                id: '${widget.surah.id}:${ayah.numberInSurah}:${w.index}:${DateTime.now().millisecondsSinceEpoch}',
-                surahId: widget.surah.id,
-                surahName: widget.surah.name,
+                id: '${_activeSurah.id}:${ayah.numberInSurah}:${w.index}:${DateTime.now().millisecondsSinceEpoch}',
+                surahId: _activeSurah.id,
+                surahName: _activeSurah.name,
                 ayahNumber: ayah.numberInSurah,
                 expectedWord: w.expectedWord,
                 spokenWord: w.spokenWord,
@@ -545,7 +490,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       });
 
       if (total > 0) {
-        final activeAyah = widget.surah.ayahs[_activeAyahIndex];
+        final activeAyah = _activeSurah.ayahs[_activeAyahIndex];
         await state.recordRecitationSession(
           correctWords: correct,
           totalWords: total,
@@ -553,7 +498,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ayahsCompleted: multi.alignments.length,
         );
         await state.updateLastRead(
-          surahId: widget.surah.id,
+          surahId: _activeSurah.id,
           ayahNumber: activeAyah.numberInSurah,
           page: activeAyah.page,
         );
@@ -562,10 +507,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   void _showSimulationDialog() {
-    final nextIdx = (_activeAyahIndex + 1).clamp(0, widget.surah.ayahs.length - 1);
+    final nextIdx =
+        (_activeAyahIndex + 1).clamp(0, _activeSurah.ayahs.length - 1);
     final sample = nextIdx > _activeAyahIndex
-        ? '${widget.surah.ayahs[_activeAyahIndex].text} ${widget.surah.ayahs[nextIdx].text}'
-        : widget.surah.ayahs[_activeAyahIndex].text;
+        ? '${_cleanAyahText(_activeSurah.id, _activeSurah.ayahs[_activeAyahIndex])} ${_cleanAyahText(_activeSurah.id, _activeSurah.ayahs[nextIdx])}'
+        : _cleanAyahText(_activeSurah.id, _activeSurah.ayahs[_activeAyahIndex]);
     final controller = TextEditingController(
       text: ArabicNormalizer.normalize(sample),
     );
@@ -602,7 +548,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               setState(() {
                 _sessionStartAyahIndex = _activeAyahIndex;
                 _committedTranscript = text;
-                _aiSourceStatus = 'محاكاة مطابقة قرآنية ذكية';
+                _aiSourceStatus = 'محاكاة مطابقة قرآنية (Levenshtein DP)';
               });
               _evaluateContinuousSession(text, persistResult: true);
             },
@@ -626,14 +572,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: AppColors.surface,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final currentMode = context.watch<AppState>().mushafDisplayMode;
-            final currentFontSize = context.watch<AppState>().quranFontSize;
+            final watched = context.watch<AppState>();
+            final currentMode = watched.mushafDisplayMode;
+            final currentEngine = watched.recitationEngine;
+            final currentFontSize = watched.quranFontSize;
 
             return Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
@@ -642,13 +591,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'نمط عرض المصحف والخط',
+                    'نمط عرض المصحف والمحرك',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   _MushafOptionTile(
                     title: 'بطاقات الآيات',
-                    subtitle: 'عرض كل آية في بطاقة مستقلة مع أزرار العلامة والتشغيل',
+                    subtitle: 'عرض كل آية في بطاقة مستقلة',
                     icon: Icons.view_agenda_outlined,
                     selected: currentMode == MushafDisplayMode.cards,
                     onTap: () {
@@ -659,15 +608,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   ),
                   const SizedBox(height: 8),
                   _MushafOptionTile(
-                    title: 'مصحف ورقي متصل',
-                    subtitle: 'نص متصل مع فواصل واضحة بين الصفحات ومتابعة من حيث توقفت',
+                    title: 'مصحف ورقي متصل (جميع السور)',
+                    subtitle: 'كل السور 1–114 متصلة مع فواصل السور والصفحات',
                     icon: Icons.menu_book_rounded,
                     selected: currentMode == MushafDisplayMode.paperContinuous,
                     onTap: () {
                       state.setMushafDisplayMode(
                           MushafDisplayMode.paperContinuous);
                       Navigator.pop(ctx);
-                      _scrollToActiveAyah();
                     },
                   ),
                   const SizedBox(height: 8),
@@ -679,9 +627,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     onTap: () {
                       state.setMushafDisplayMode(MushafDisplayMode.paperPaged);
                       Navigator.pop(ctx);
-                      final targetPage =
-                          (widget.surah.ayahs[_activeAyahIndex].page - 1)
-                              .clamp(0, 603);
+                      final targetPage = (_currentPageNumber - 1).clamp(0, 603);
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (_pageController.hasClients) {
                           _pageController.jumpToPage(targetPage);
@@ -690,6 +636,57 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     },
                   ),
                   const SizedBox(height: 16),
+                  const Text(
+                    'محرك التسميع',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(child: Text('محرك ترتيل')),
+                          selected:
+                              currentEngine == RecitationEngine.tarteelWhisper,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            color: currentEngine ==
+                                    RecitationEngine.tarteelWhisper
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onSelected: (_) {
+                            state.setRecitationEngine(
+                                RecitationEngine.tarteelWhisper);
+                            setModalState(() {});
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(child: Text('المحرك المحلي')),
+                          selected:
+                              currentEngine == RecitationEngine.localSpeech,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            color: currentEngine ==
+                                    RecitationEngine.localSpeech
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onSelected: (_) {
+                            state.setRecitationEngine(
+                                RecitationEngine.localSpeech);
+                            setModalState(() {});
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -730,17 +727,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final reciter = state.currentReciter;
-    final activeAyah = widget.surah.ayahs[_activeAyahIndex];
+    final activeAyah = _activeSurah.ayahs[_activeAyahIndex];
     final isPaper = state.mushafDisplayMode != MushafDisplayMode.cards;
     final isActiveBookmarked =
-        state.isBookmarked(widget.surah.id, activeAyah.numberInSurah);
+        state.isBookmarked(_activeSurah.id, activeAyah.numberInSurah);
 
     return Scaffold(
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.surah.name),
+            Text(_activeSurah.name),
             Text(
               'الجزء ${activeAyah.juz} • الصفحة $_currentPageNumber',
               style: const TextStyle(
@@ -755,11 +752,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
           IconButton(
             onPressed: () => _showMushafOptionsSheet(context, state),
             icon: const Icon(Icons.menu_book_rounded),
-            tooltip: 'تبديل نمط المصحف',
+            tooltip: 'تبديل نمط المصحف والمحرك',
           ),
           IconButton(
             onPressed: () => state.toggleBookmark(
-              surah: widget.surah,
+              surah: _activeSurah,
               ayah: activeAyah,
             ),
             icon: Icon(
@@ -780,7 +777,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       body: switch (state.mushafDisplayMode) {
         MushafDisplayMode.cards => _buildCardsMushafBody(context, state, reciter),
         MushafDisplayMode.paperContinuous =>
-          _buildContinuousPaperBody(context, state),
+          _buildAllSurahsContinuousPaperBody(context, state),
         MushafDisplayMode.paperPaged => _buildPagedPaperBody(context, state),
       },
       bottomNavigationBar: isPaper
@@ -789,106 +786,84 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
-  /// Continuous Paper Mushaf grouped by Page with Page Dividers,
-  /// Auto-Scroll to active Ayah, and automatic scroll-based lastRead saving.
-  Widget _buildContinuousPaperBody(BuildContext context, AppState state) {
+  /// Continuous Paper Mushaf displaying ALL 114 Surahs (Pages 1..604)
+  /// with Surah dividers, Page dividers, and instant jump to last-read page.
+  Widget _buildAllSurahsContinuousPaperBody(
+    BuildContext context,
+    AppState state,
+  ) {
     final hideUnrevealed = _mode == ReaderMode.hideMemorize;
+    final initialIdx = (_currentPageNumber - 1).clamp(0, 603);
 
-    final pages = <int, List<int>>{};
-    for (var i = 0; i < widget.surah.ayahs.length; i++) {
-      final p = widget.surah.ayahs[i].page;
-      pages.putIfAbsent(p, () => []).add(i);
-    }
-    final pageNumbers = pages.keys.toList()..sort();
-    for (final p in pageNumbers) {
-      _pageKeys.putIfAbsent(p, () => GlobalKey());
-    }
-
-    return NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        if (notification is ScrollEndNotification ||
-            notification is ScrollUpdateNotification) {
-          _scrollSaveTimer?.cancel();
-          _scrollSaveTimer = Timer(const Duration(milliseconds: 250), () {
-            if (!mounted) return;
-            int? visiblePage;
-            for (final p in pageNumbers) {
-              final ctx = _pageKeys[p]?.currentContext;
-              if (ctx == null) continue;
-              final box = ctx.findRenderObject() as RenderBox?;
-              if (box == null || !box.hasSize) continue;
-              final dy = box.localToGlobal(Offset.zero).dy;
-              if (dy <= 220) {
-                visiblePage = p;
-              }
-            }
-            visiblePage ??= pageNumbers.isNotEmpty ? pageNumbers.first : null;
-            if (visiblePage != null && visiblePage != _currentPageNumber) {
-              final firstAyahIdx = pages[visiblePage]!.first;
-              final firstAyah = widget.surah.ayahs[firstAyahIdx];
-              setState(() {
-                _currentPageNumber = visiblePage!;
-                _activeAyahIndex = firstAyahIdx;
-              });
-              state.updateLastRead(
-                surahId: widget.surah.id,
-                ayahNumber: firstAyah.numberInSurah,
-                page: visiblePage,
-              );
-            }
-          });
+    return ScrollablePositionedList.builder(
+      itemScrollController: _continuousScrollController,
+      itemPositionsListener: _continuousPositionsListener,
+      initialScrollIndex: initialIdx,
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+      itemCount: 604,
+      itemBuilder: (context, pageIdx) {
+        final pageNumber = pageIdx + 1;
+        final items = state.repository.getAyahsForPage(pageNumber);
+        if (items.isEmpty) {
+          return const SizedBox.shrink();
         }
-        return false;
-      },
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
-        child: Column(
+
+        // Group consecutive ayahs on this page by Surah
+        final segments = <List<dynamic>>[];
+        for (final item in items) {
+          if (segments.isEmpty ||
+              segments.last.first.surah.id != item.surah.id) {
+            segments.add([item]);
+          } else {
+            segments.last.add(item);
+          }
+        }
+
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SurahHeaderBanner(surah: widget.surah),
-            if (widget.surah.id != 1 && widget.surah.id != 9) ...[
-              const SizedBox(height: 16),
-              Center(
-                child: Text(
-                  'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
-                  textAlign: TextAlign.center,
-                  style: AppTheme.quranTextStyle(
-                      fontSize: state.quranFontSize + 1),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            for (var pIdx = 0; pIdx < pageNumbers.length; pIdx++) ...[
-              Container(
-                key: _pageKeys[pageNumbers[pIdx]],
-                child: _PageDividerBanner(
-                  pageNumber: pageNumbers[pIdx],
-                  juzNumber:
-                      widget.surah.ayahs[pages[pageNumbers[pIdx]]!.first].juz,
-                ),
-              ),
+            _PageDividerBanner(
+              pageNumber: pageNumber,
+              juzNumber: items.first.ayah.juz,
+            ),
+            for (final seg in segments) ...[
+              if (seg.first.ayah.numberInSurah == 1) ...[
+                if (pageNumber > 1) const SizedBox(height: 10),
+                _SurahHeaderBanner(surah: seg.first.surah as Surah),
+                if (seg.first.surah.id != 1 && seg.first.surah.id != 9) ...[
+                  const SizedBox(height: 12),
+                  Center(
+                    child: Text(
+                      'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+                      textAlign: TextAlign.center,
+                      style: AppTheme.quranTextStyle(
+                          fontSize: state.quranFontSize + 1),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+              ],
               RichText(
                 textAlign: TextAlign.justify,
                 textDirection: TextDirection.rtl,
                 text: TextSpan(
                   children: [
-                    for (final ayahIdx in pages[pageNumbers[pIdx]]!)
+                    for (final item in seg)
                       ..._buildPaperAyahSpans(
                         state: state,
-                        surah: widget.surah,
-                        indexInSurah: ayahIdx,
-                        ayah: widget.surah.ayahs[ayahIdx],
+                        surah: item.surah as Surah,
+                        indexInSurah: (item.ayah as Ayah).numberInSurah - 1,
+                        ayah: item.ayah as Ayah,
                         hideUnrevealed: hideUnrevealed,
-                        attachActiveKey: ayahIdx == _activeAyahIndex,
                       ),
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
             ],
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -901,10 +876,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
       itemCount: 604,
       onPageChanged: (pageIdx) {
         final newPage = pageIdx + 1;
-        setState(() => _currentPageNumber = newPage);
         final pageAyahs = state.repository.getAyahsForPage(newPage);
         if (pageAyahs.isNotEmpty) {
           final first = pageAyahs.first;
+          setState(() {
+            _currentPageNumber = newPage;
+            _activeSurah = first.surah;
+            _activeAyahIndex = (first.ayah.numberInSurah - 1)
+                .clamp(0, first.surah.ayahs.length - 1);
+          });
           state.updateLastRead(
             surahId: first.surah.id,
             ayahNumber: first.ayah.numberInSurah,
@@ -925,10 +905,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
           );
         }
 
-        // Group consecutive ayahs on this page by surah
         final segments = <List<dynamic>>[];
         for (final item in items) {
-          if (segments.isEmpty || segments.last.first.surah.id != item.surah.id) {
+          if (segments.isEmpty ||
+              segments.last.first.surah.id != item.surah.id) {
             segments.add([item]);
           } else {
             segments.last.add(item);
@@ -973,7 +953,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           indexInSurah: (item.ayah as Ayah).numberInSurah - 1,
                           ayah: item.ayah as Ayah,
                           hideUnrevealed: hideUnrevealed,
-                          attachActiveKey: false,
                         ),
                     ],
                   ),
@@ -993,21 +972,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
     required int indexInSurah,
     required Ayah ayah,
     required bool hideUnrevealed,
-    required bool attachActiveKey,
   }) {
-    final isSameSurah = surah.id == widget.surah.id;
-    final isActive = isSameSurah && indexInSurah == _activeAyahIndex;
-    final alignment = isSameSurah ? _alignments[indexInSurah] : null;
+    final isActive =
+        surah.id == _activeSurah.id && indexInSurah == _activeAyahIndex;
+    final alignment = _alignments['${surah.id}:${ayah.numberInSurah}'];
     final words = ArabicNormalizer.splitWords(_cleanAyahText(surah.id, ayah));
 
     final tapRecognizer = TapGestureRecognizer()
       ..onTap = () {
-        if (isSameSurah) {
-          setState(() {
-            _activeAyahIndex = indexInSurah;
-            _currentPageNumber = ayah.page;
-          });
-        }
+        setState(() {
+          _activeSurah = surah;
+          _activeAyahIndex = indexInSurah;
+          _currentPageNumber = ayah.page;
+        });
         state.updateLastRead(
           surahId: surah.id,
           ayahNumber: ayah.numberInSurah,
@@ -1016,14 +993,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
       };
 
     final spans = <InlineSpan>[];
-    if (attachActiveKey) {
-      spans.add(
-        WidgetSpan(
-          child: SizedBox(key: _activeAyahKey, width: 1, height: 1),
-        ),
-      );
-    }
-
     for (var wIdx = 0; wIdx < words.length; wIdx++) {
       final wordResult =
           alignment != null && wIdx < alignment.length ? alignment[wIdx] : null;
@@ -1060,10 +1029,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return spans;
   }
 
-  /// Centralized word coloring rules:
-  /// - correct -> Mint Green
-  /// - wrong (غير مقروءة جيداً) -> Yellow (AppColors.warningYellow)
-  /// - missed (منسية في الإخفاء أو القراءة) -> Red (AppColors.error) and revealed
   _WordVisual _resolveWordVisuals({
     required String word,
     required WordAlignmentResult? wordResult,
@@ -1124,7 +1089,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_isListening || _liveTurnTranscript.isNotEmpty || _committedTranscript.isNotEmpty)
+            if (_isListening ||
+                _liveTurnTranscript.isNotEmpty ||
+                _committedTranscript.isNotEmpty)
               Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding:
@@ -1174,7 +1141,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         setState(() => _mode = ReaderMode.listen);
                         _audioService.playSurahFromAyah(
                           reciter: reciter,
-                          surah: widget.surah,
+                          surah: _activeSurah,
                           startAyahIndex: _activeAyahIndex,
                         );
                       }
@@ -1249,7 +1216,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ),
               const SizedBox(width: 8),
               _ModeChip(
-                label: 'تسميع AI',
+                label: 'تسميع',
                 icon: Icons.mic_rounded,
                 selected: _mode == ReaderMode.reciteAi,
                 onTap: () => setState(() => _mode = ReaderMode.reciteAi),
@@ -1275,12 +1242,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             child: Column(
-              children: List.generate(widget.surah.ayahs.length, (index) {
-                final ayah = widget.surah.ayahs[index];
+              children: List.generate(_activeSurah.ayahs.length, (index) {
+                final ayah = _activeSurah.ayahs[index];
                 final isActive = index == _activeAyahIndex;
                 final isBookmarked =
-                    state.isBookmarked(widget.surah.id, ayah.numberInSurah);
-                final alignment = _alignments[index];
+                    state.isBookmarked(_activeSurah.id, ayah.numberInSurah);
+                final alignment =
+                    _alignments['${_activeSurah.id}:${ayah.numberInSurah}'];
 
                 return GestureDetector(
                   key: isActive ? _activeAyahKey : null,
@@ -1290,7 +1258,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       _currentPageNumber = ayah.page;
                     });
                     state.updateLastRead(
-                      surahId: widget.surah.id,
+                      surahId: _activeSurah.id,
                       ayahNumber: ayah.numberInSurah,
                       page: ayah.page,
                     );
@@ -1337,7 +1305,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
                                   onPressed: () => state.toggleBookmark(
-                                    surah: widget.surah,
+                                    surah: _activeSurah,
                                     ayah: ayah,
                                   ),
                                   icon: Icon(
@@ -1356,7 +1324,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                     setState(() => _activeAyahIndex = index);
                                     _audioService.playSurahFromAyah(
                                       reciter: reciter,
-                                      surah: widget.surah,
+                                      surah: _activeSurah,
                                       startAyahIndex: index,
                                     );
                                   },
@@ -1372,6 +1340,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         ),
                         const SizedBox(height: 10),
                         _buildAyahText(
+                          surahId: _activeSurah.id,
                           ayah: ayah,
                           fontSize: state.quranFontSize,
                           alignment: alignment,
@@ -1390,12 +1359,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Widget _buildAyahText({
+    required int surahId,
     required Ayah ayah,
     required double fontSize,
     required List<WordAlignmentResult>? alignment,
     required bool hideUnrevealed,
   }) {
-    final words = ArabicNormalizer.splitWords(ayah.text);
+    final words = ArabicNormalizer.splitWords(_cleanAyahText(surahId, ayah));
 
     return Wrap(
       spacing: 6,
@@ -1473,7 +1443,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     ),
                   ),
                   Text(
-                    'الآية ${_activeAyahIndex + 1} من ${widget.surah.ayahs.length}',
+                    'الآية ${_activeAyahIndex + 1} من ${_activeSurah.ayahs.length}',
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
@@ -1493,7 +1463,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 } else {
                   _audioService.playSurahFromAyah(
                     reciter: reciter,
-                    surah: widget.surah,
+                    surah: _activeSurah,
                     startAyahIndex: _activeAyahIndex,
                   );
                 }

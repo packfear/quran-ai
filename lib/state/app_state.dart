@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
-import 'package:quran_ai/data/services/hybrid_ai_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 
 enum MushafDisplayMode {
@@ -12,9 +11,13 @@ enum MushafDisplayMode {
   paperPaged,
 }
 
+enum RecitationEngine {
+  tarteelWhisper,
+  localSpeech,
+}
+
 class AppState extends ChangeNotifier {
   final QuranRepository repository;
-  final HybridTarteelAiService aiService;
   final WhisperQuranService whisperService;
 
   bool isInitialized = false;
@@ -46,8 +49,7 @@ class AppState extends ChangeNotifier {
   String selectedReciterId = 'husary';
   double quranFontSize = 25.0;
   MushafDisplayMode mushafDisplayMode = MushafDisplayMode.cards;
-  AiEngineMode aiEngineMode = AiEngineMode.hybridTarteel;
-  String huggingFaceToken = '';
+  RecitationEngine recitationEngine = RecitationEngine.tarteelWhisper;
 
   // Mistakes & Bookmarks
   List<MistakeRecord> mistakes = [];
@@ -55,10 +57,8 @@ class AppState extends ChangeNotifier {
 
   AppState({
     required this.repository,
-    HybridTarteelAiService? aiService,
     WhisperQuranService? whisperService,
-  })  : aiService = aiService ?? HybridTarteelAiService(),
-        whisperService = whisperService ?? WhisperQuranService();
+  }) : whisperService = whisperService ?? WhisperQuranService();
 
   double get accuracyPercent {
     if (totalAttemptedWords == 0) return 100.0;
@@ -118,11 +118,10 @@ class AppState extends ChangeNotifier {
     final mushafIdx = prefs.getInt('mushafDisplayMode') ?? 0;
     mushafDisplayMode = MushafDisplayMode
         .values[mushafIdx.clamp(0, MushafDisplayMode.values.length - 1)];
-    huggingFaceToken = prefs.getString('huggingFaceToken') ?? '';
-    final modeIdx = prefs.getInt('aiEngineMode') ?? 1;
-    aiEngineMode = modeIdx == 0
-        ? AiEngineMode.localOffline
-        : AiEngineMode.hybridTarteel;
+
+    final engineIdx = prefs.getInt('recitationEngine') ?? 0;
+    recitationEngine = RecitationEngine
+        .values[engineIdx.clamp(0, RecitationEngine.values.length - 1)];
 
     final activityStr = prefs.getString('dailyActivityMinutes');
     if (activityStr != null) {
@@ -309,24 +308,24 @@ class AppState extends ChangeNotifier {
     await prefs.setInt('mushafDisplayMode', mode.index);
   }
 
+  Future<void> setRecitationEngine(RecitationEngine engine) async {
+    recitationEngine = engine;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('recitationEngine', engine.index);
+  }
+
   Future<void> updateSettings({
     int? dailyGoal,
     double? fontSize,
-    AiEngineMode? engineMode,
-    String? hfToken,
   }) async {
     if (dailyGoal != null) dailyGoalMinutes = dailyGoal;
     if (fontSize != null) quranFontSize = fontSize;
-    if (engineMode != null) aiEngineMode = engineMode;
-    if (hfToken != null) huggingFaceToken = hfToken;
     notifyListeners();
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('dailyGoalMinutes', dailyGoalMinutes);
     await prefs.setDouble('quranFontSize', quranFontSize);
-    await prefs.setInt(
-        'aiEngineMode', aiEngineMode == AiEngineMode.localOffline ? 0 : 1);
-    await prefs.setString('huggingFaceToken', huggingFaceToken);
   }
 
   Future<void> _persistStats() async {
