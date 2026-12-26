@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/state/app_state.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -15,6 +16,58 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          const Text(
+            'الرواية والقراءة',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.mint,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RadioListTile<QuranRiwayah>(
+                  contentPadding: EdgeInsets.zero,
+                  value: QuranRiwayah.hafs,
+                  groupValue: state.riwayah,
+                  activeColor: AppColors.mint,
+                  title: const Text('حفص عن عاصم'),
+                  subtitle: const Text(
+                    'الرسم العثماني وقراء رواية حفص.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) state.setRiwayah(v);
+                  },
+                ),
+                RadioListTile<QuranRiwayah>(
+                  contentPadding: EdgeInsets.zero,
+                  value: QuranRiwayah.warsh,
+                  groupValue: state.riwayah,
+                  activeColor: AppColors.mint,
+                  title: const Text('ورش عن نافع'),
+                  subtitle: const Text(
+                    'نص رواية ورش عن نافع وقراء ورش.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) state.setRiwayah(v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+
           const Text(
             'اختيار محرك التسميع',
             style: TextStyle(

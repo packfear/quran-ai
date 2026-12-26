@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
@@ -177,8 +179,20 @@ void main() {
             nameEn: 'Al-Husary',
             style: 'مرتل',
             baseUrl: 'https://everyayah.com/data/Husary_128kbps/',
+            riwayah: QuranRiwayah.hafs,
+          ),
+          Reciter(
+            id: 'yassin_warsh',
+            nameAr: 'ياسين الجزائري',
+            nameEn: 'Yassin Al-Jazaery',
+            style: 'مرتل • ورش عن نافع',
+            baseUrl: 'https://everyayah.com/data/warsh/warsh_yassin_al_jazaery_64kbps/',
+            riwayah: QuranRiwayah.warsh,
           ),
         ],
+        warshVerses: const {
+          '2:1': 'ا۬لمٓ',
+        },
       );
 
       expect(repo.getAyahsForPage(2).length, 1);
@@ -188,6 +202,20 @@ void main() {
 
       final appState = AppState(repository: repo);
       await appState.initialize(skipAssetLoad: true);
+
+      // Test Riwayah switching (Hafs -> Warsh -> Hafs)
+      expect(appState.riwayah, QuranRiwayah.hafs);
+      expect(appState.currentReciter.id, 'husary');
+      await appState.setRiwayah(QuranRiwayah.warsh, skipAssetLoad: true);
+      expect(appState.riwayah, QuranRiwayah.warsh);
+      expect(appState.currentReciter.id, 'yassin_warsh');
+      expect(
+        repo.getAyahText(2, repo.getSurah(2)!.ayahs.first, QuranRiwayah.warsh),
+        'ا۬لمٓ',
+      );
+      await appState.setRiwayah(QuranRiwayah.hafs, skipAssetLoad: true);
+      expect(appState.riwayah, QuranRiwayah.hafs);
+      expect(appState.currentReciter.id, 'husary');
 
       // Test SmartGoals CRUD
       final initialGoals = appState.smartGoals.length;
@@ -232,6 +260,19 @@ void main() {
       await tester.tap(find.text('رحلتي'));
       await tester.pumpAndSettle();
       expect(find.text('السلسلة الحالية'), findsOneWidget);
+    });
+
+    test('reciters.json excludes afasy/sudais and includes Warsh reciters', () {
+      final raw = File('assets/data/reciters.json').readAsStringSync();
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final reciters = (decoded['reciters'] as List<dynamic>)
+          .map((e) => Reciter.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      expect(reciters.any((r) => r.id == 'afasy'), isFalse);
+      expect(reciters.any((r) => r.id == 'sudais'), isFalse);
+      expect(reciters.where((r) => r.riwayah == QuranRiwayah.hafs).isNotEmpty, isTrue);
+      expect(reciters.where((r) => r.riwayah == QuranRiwayah.warsh).length, greaterThanOrEqualTo(3));
     });
   });
 }

@@ -79,11 +79,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _isPlayingAudio = false;
 
   String _cleanAyahText(int surahId, Ayah ayah) {
-    var text = ayah.text.replaceAll('\uFEFF', '').trim();
+    final state = context.read<AppState>();
+    var text = state.repository
+        .getAyahText(surahId, ayah, state.riwayah)
+        .replaceAll('\uFEFF', '')
+        .trim();
     if (surahId != 1 && surahId != 9 && ayah.numberInSurah == 1) {
-      const bismillah = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
-      if (text.startsWith(bismillah)) {
-        text = text.substring(bismillah.length).trim();
+      const hafsBismillah = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
+      const warshBismillah = 'بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ';
+      if (text.startsWith(hafsBismillah)) {
+        text = text.substring(hafsBismillah.length).trim();
+      } else if (text.startsWith(warshBismillah)) {
+        text = text.substring(warshBismillah.length).trim();
       }
     }
     return text;
@@ -757,6 +764,51 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         }
                       });
                     },
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'الرواية',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(child: Text('حفص عن عاصم')),
+                          selected: watched.riwayah == QuranRiwayah.hafs,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            color: watched.riwayah == QuranRiwayah.hafs
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onSelected: (_) {
+                            state.setRiwayah(QuranRiwayah.hafs);
+                            setModalState(() {});
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(child: Text('ورش عن نافع')),
+                          selected: watched.riwayah == QuranRiwayah.warsh,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            color: watched.riwayah == QuranRiwayah.warsh
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onSelected: (_) {
+                            state.setRiwayah(QuranRiwayah.warsh);
+                            setModalState(() {});
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   const Text(

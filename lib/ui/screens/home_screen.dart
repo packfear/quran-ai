@@ -215,7 +215,7 @@ class HomeScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'من الآية ${state.lastAyahNumber} • الصفحة ${state.lastPage} • حفص عن عاصم',
+                      'من الآية ${state.lastAyahNumber} • الصفحة ${state.lastPage} • ${state.riwayah.label}',
                       style: const TextStyle(
                         fontSize: 13,
                         color: AppColors.textSecondary,
@@ -372,7 +372,7 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 10),
           ActionModeTile(
             title: 'استمع إلى القرّاء',
-            subtitle: '${state.repository.reciters.length} قرّاء بتلاوة متصلة',
+            subtitle: '${state.availableReciters.length} قرّاء بتلاوة متصلة',
             icon: Icons.headphones_outlined,
             iconColor: AppColors.gold,
             iconBgColor: AppColors.goldDim,

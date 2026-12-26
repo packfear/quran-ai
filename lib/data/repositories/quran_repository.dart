@@ -14,9 +14,12 @@ class QuranRepository {
   List<Surah> _surahs = [];
   List<Reciter> _reciters = [];
   final Map<int, List<AyahSearchResult>> _pageCache = {};
+  Map<String, String> _warshVerses = {};
   bool _loaded = false;
+  bool _warshLoaded = false;
 
   bool get isLoaded => _loaded;
+  bool get isWarshLoaded => _warshLoaded;
   List<Surah> get surahs => _surahs;
   List<Reciter> get reciters => _reciters;
 
@@ -39,15 +42,40 @@ class QuranRepository {
     _loaded = true;
   }
 
+  Future<void> loadWarsh() async {
+    if (_warshLoaded) return;
+    final raw = await rootBundle.loadString('assets/data/quran_warsh.json');
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    _warshVerses = decoded.map((k, v) => MapEntry(k, v as String));
+    _warshLoaded = true;
+  }
+
   /// Allows injecting in-memory data for unit/widget tests.
   void loadFromMemory({
     required List<Surah> surahs,
     required List<Reciter> reciters,
+    Map<String, String>? warshVerses,
   }) {
     _surahs = surahs;
     _reciters = reciters;
+    if (warshVerses != null) {
+      _warshVerses = warshVerses;
+      _warshLoaded = true;
+    }
     _buildPageCache();
     _loaded = true;
+  }
+
+  String getAyahText(int surahId, Ayah ayah, QuranRiwayah riwayah) {
+    if (riwayah == QuranRiwayah.warsh && _warshLoaded) {
+      return _warshVerses['$surahId:${ayah.numberInSurah}'] ?? ayah.text;
+    }
+    return ayah.text;
+  }
+
+  List<Reciter> recitersFor(QuranRiwayah riwayah) {
+    final filtered = _reciters.where((r) => r.riwayah == riwayah).toList();
+    return filtered.isNotEmpty ? filtered : _reciters;
   }
 
   void _buildPageCache() {

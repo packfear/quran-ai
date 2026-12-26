@@ -5,6 +5,7 @@
       "nameAr": "محمود خليل الحصري",
       "nameEn": "Mahmoud Khalil Al-Husary",
       "style": "مرتل • حفص عن عاصم",
+      "riwayah": "hafs",
       "baseUrl": "https://everyayah.com/data/Husary_128kbps/"
     },
     {
@@ -12,6 +13,7 @@
       "nameAr": "محمد صديق المنشاوي",
       "nameEn": "Mohamed Siddiq Al-Minshawi",
       "style": "مرتل • حفص عن عاصم",
+      "riwayah": "hafs",
       "baseUrl": "https://everyayah.com/data/Minshawy_Murattal_128kbps/"
     },
     {
@@ -19,20 +21,15 @@
       "nameAr": "عبد الباسط عبد الصمد",
       "nameEn": "Abdul Basit 'Abdus Samad",
       "style": "مرتل • حفص عن عاصم",
+      "riwayah": "hafs",
       "baseUrl": "https://everyayah.com/data/Abdul_Basit_Murattal_192kbps/"
-    },
-    {
-      "id": "afasy",
-      "nameAr": "مشاري راشد العفاسي",
-      "nameEn": "Mishary Rashid Alafasy",
-      "style": "مرتل • حفص عن عاصم",
-      "baseUrl": "https://everyayah.com/data/Alafasy_128kbps/"
     },
     {
       "id": "muaiqly",
       "nameAr": "ماهر المعيقلي",
       "nameEn": "Maher Al-Muaiqly",
       "style": "مرتل • حفص عن عاصم",
+      "riwayah": "hafs",
       "baseUrl": "https://everyayah.com/data/MaherAlMuaiqly128kbps/"
     },
     {
@@ -40,6 +37,7 @@
       "nameAr": "سعد الغامدي",
       "nameEn": "Saad Al-Ghamdi",
       "style": "مرتل • حفص عن عاصم",
+      "riwayah": "hafs",
       "baseUrl": "https://everyayah.com/data/Ghamadi_40kbps/"
     },
     {
@@ -47,6 +45,7 @@
       "nameAr": "ياسر الدوسري",
       "nameEn": "Yasser Al-Dosari",
       "style": "مرتل • حفص عن عاصم",
+      "riwayah": "hafs",
       "baseUrl": "https://everyayah.com/data/Yasser_Ad-Dussary_128kbps/"
     },
     {
@@ -54,6 +53,7 @@
       "nameAr": "ناصر القطامي",
       "nameEn": "Nasser Al-Qatami",
       "style": "مرتل • حفص عن عاصم",
+      "riwayah": "hafs",
       "baseUrl": "https://everyayah.com/data/Nasser_Alqatami_128kbps/"
     },
     {
@@ -61,14 +61,32 @@
       "nameAr": "سعود الشريم",
       "nameEn": "Saud Al-Shuraim",
       "style": "مرتل • حفص عن عاصم",
+      "riwayah": "hafs",
       "baseUrl": "https://everyayah.com/data/Saood_ash-Shuraym_128kbps/"
     },
     {
-      "id": "sudais",
-      "nameAr": "عبد الرحمن السديس",
-      "nameEn": "Abdurrahman As-Sudais",
-      "style": "مرتل • حفص عن عاصم",
-      "baseUrl": "https://everyayah.com/data/Abdurrahmaan_As-Sudais_192kbps/"
+      "id": "yassin_warsh",
+      "nameAr": "ياسين الجزائري (ورش)",
+      "nameEn": "Yassin Al-Jazaery (Warsh)",
+      "style": "مرتل • ورش عن نافع",
+      "riwayah": "warsh",
+      "baseUrl": "https://everyayah.com/data/warsh/warsh_yassin_al_jazaery_64kbps/"
+    },
+    {
+      "id": "abdulbasit_warsh",
+      "nameAr": "عبد الباسط عبد الصمد (ورش)",
+      "nameEn": "Abdul Basit (Warsh)",
+      "style": "مرتل • ورش عن نافع",
+      "riwayah": "warsh",
+      "baseUrl": "https://everyayah.com/data/warsh/warsh_Abdul_Basit_128kbps/"
+    },
+    {
+      "id": "dosary_warsh",
+      "nameAr": "إبراهيم الدوسري (ورش)",
+      "nameEn": "Ibrahim Al-Dosary (Warsh)",
+      "style": "مرتل • ورش عن نافع",
+      "riwayah": "warsh",
+      "baseUrl": "https://everyayah.com/data/warsh/warsh_ibrahim_aldosary_128kbps/"
     }
   ]
 }

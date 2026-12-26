@@ -46,6 +46,7 @@ class AppState extends ChangeNotifier {
   Map<String, int> dailyActivityMinutes = {};
 
   // Preferences
+  QuranRiwayah riwayah = QuranRiwayah.hafs;
   String selectedReciterId = 'husary';
   double quranFontSize = 25.0;
   MushafDisplayMode mushafDisplayMode = MushafDisplayMode.cards;
@@ -76,8 +77,11 @@ class AppState extends ChangeNotifier {
     return mistakes.map((m) => '${m.surahId}:${m.ayahNumber}').toSet().length;
   }
 
+  List<Reciter> get availableReciters => repository.recitersFor(riwayah);
+
   Reciter get currentReciter {
-    if (repository.reciters.isEmpty) {
+    final list = availableReciters;
+    if (list.isEmpty) {
       return const Reciter(
         id: 'husary',
         nameAr: 'محمود خليل الحصري',
@@ -86,9 +90,9 @@ class AppState extends ChangeNotifier {
         baseUrl: 'https://everyayah.com/data/Husary_128kbps/',
       );
     }
-    return repository.reciters.firstWhere(
+    return list.firstWhere(
       (r) => r.id == selectedReciterId,
-      orElse: () => repository.reciters.first,
+      orElse: () => list.first,
     );
   }
 
@@ -113,6 +117,13 @@ class AppState extends ChangeNotifier {
     activeDaysCount = prefs.getInt('activeDaysCount') ?? 1;
     correctWordsCount = prefs.getInt('correctWordsCount') ?? 45;
     totalAttemptedWords = prefs.getInt('totalAttemptedWords') ?? 45;
+
+    final riwayahIdx = prefs.getInt('riwayah') ?? 0;
+    riwayah = QuranRiwayah
+        .values[riwayahIdx.clamp(0, QuranRiwayah.values.length - 1)];
+    if (riwayah == QuranRiwayah.warsh && !skipAssetLoad) {
+      await repository.loadWarsh();
+    }
 
     selectedReciterId = prefs.getString('selectedReciterId') ?? 'husary';
     quranFontSize = prefs.getDouble('quranFontSize') ?? 25.0;
@@ -342,6 +353,30 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('recitationEngine', engine.index);
+  }
+
+  Future<void> setRiwayah(
+    QuranRiwayah newRiwayah, {
+    bool skipAssetLoad = false,
+  }) async {
+    if (riwayah == newRiwayah &&
+        (newRiwayah != QuranRiwayah.warsh || repository.isWarshLoaded)) {
+      return;
+    }
+    riwayah = newRiwayah;
+    if (newRiwayah == QuranRiwayah.warsh && !skipAssetLoad) {
+      await repository.loadWarsh();
+    }
+    final reciters = availableReciters;
+    if (reciters.isNotEmpty &&
+        !reciters.any((r) => r.id == selectedReciterId)) {
+      selectedReciterId = reciters.first.id;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('selectedReciterId', selectedReciterId);
+    }
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('riwayah', newRiwayah.index);
   }
 
   Future<void> addSmartGoal({

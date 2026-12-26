@@ -59,12 +59,21 @@ class Surah {
   }
 }
 
+enum QuranRiwayah {
+  hafs,
+  warsh;
+
+  String get label =>
+      this == QuranRiwayah.warsh ? 'ورش عن نافع' : 'حفص عن عاصم';
+}
+
 class Reciter {
   final String id;
   final String nameAr;
   final String nameEn;
   final String style;
   final String baseUrl;
+  final QuranRiwayah riwayah;
 
   const Reciter({
     required this.id,
@@ -72,6 +81,7 @@ class Reciter {
     required this.nameEn,
     required this.style,
     required this.baseUrl,
+    this.riwayah = QuranRiwayah.hafs,
   });
 
   String audioUrlFor(int surahId, int ayahNumber) {
@@ -87,6 +97,9 @@ class Reciter {
       nameEn: json['nameEn'] as String,
       style: json['style'] as String,
       baseUrl: json['baseUrl'] as String,
+      riwayah: json['riwayah'] == 'warsh'
+          ? QuranRiwayah.warsh
+          : QuranRiwayah.hafs,
     );
   }
 }

@@ -68,9 +68,9 @@ class _MushafScreenState extends State<MushafScreen> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
-                  'مصحف المدينة • برواية حفص عن عاصم',
-                  style: TextStyle(
+                Text(
+                  'مصحف المدينة • برواية ${state.riwayah.label}',
+                  style: const TextStyle(
                     fontSize: 13.5,
                     color: AppColors.textSecondary,
                   ),
@@ -142,7 +142,7 @@ class _MushafScreenState extends State<MushafScreen> {
                     Expanded(
                       child: _QuickShortcutCard(
                         title: 'التلاوات',
-                        subtitle: '${repo.reciters.length} قرّاء',
+                        subtitle: '${state.availableReciters.length} قرّاء',
                         icon: Icons.headphones_outlined,
                         iconColor: AppColors.gold,
                         iconBg: AppColors.goldDim,
@@ -417,6 +417,7 @@ class _MushafScreenState extends State<MushafScreen> {
   }
 
   void _showRecitersSheet(BuildContext context, AppState state) {
+    final reciters = state.availableReciters;
     showModalBottomSheet(
       context: context,
       backgroundColor: AppColors.surface,
@@ -427,12 +428,12 @@ class _MushafScreenState extends State<MushafScreen> {
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            const Text(
-              'اختر القارئ المفضل (10 قرّاء)',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            Text(
+              'اختر القارئ المفضل (${state.riwayah.label})',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 12),
-            ...state.repository.reciters.map((r) {
+            ...reciters.map((r) {
               final selected = r.id == state.selectedReciterId;
               return ListTile(
                 leading: Icon(
