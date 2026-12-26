@@ -11,6 +11,7 @@ import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/services/audio_player_service.dart';
+import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
 
 enum ReaderMode { read, reciteAi, hideMemorize, listen }
@@ -56,6 +57,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _repeatMode = false;
 
   int _sessionStartAyahIndex = 0;
+  int _whisperConsumedWordCount = 0;
   int _completedCorrect = 0;
   int _completedWrong = 0;
   int _completedMissed = 0;
@@ -267,6 +269,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     setState(() {
       _isListening = true;
       _sessionStartAyahIndex = _activeAyahIndex;
+      _whisperConsumedWordCount = 0;
       _completedCorrect = 0;
       _completedWrong = 0;
       _completedMissed = 0;
@@ -317,10 +320,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
           if (!mounted || !_isListening) return;
           final txt = partial.trim();
           if (txt.isEmpty) return;
+          final unconsumed = WhisperQuranService.sliceUnconsumedWords(
+            txt,
+            _whisperConsumedWordCount,
+          );
           setState(() {
-            _committedTranscript = txt;
+            _committedTranscript = unconsumed.isNotEmpty ? unconsumed : txt;
           });
-          _evaluateContinuousSession(txt, persistResult: false);
+          if (unconsumed.isNotEmpty) {
+            _evaluateContinuousSession(unconsumed, persistResult: false);
+          }
         });
       } catch (e) {
         if (mounted) {
@@ -404,15 +413,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
         final finalResult = await _whisperSession?.stop();
         _whisperSession = null;
         final finalText = (finalResult ?? _committedTranscript).trim();
+        final unconsumed = WhisperQuranService.sliceUnconsumedWords(
+          finalText,
+          _whisperConsumedWordCount,
+        );
         if (!mounted) return;
         setState(() {
-          _committedTranscript = finalText;
+          _committedTranscript = unconsumed.isNotEmpty ? unconsumed : finalText;
           _aiSourceStatus = finalText.isNotEmpty
               ? 'محرك ترتيل • تم التحقق'
               : 'لم يتم التقاط صوت واضح، حاول مجدداً';
         });
-        if (finalText.isNotEmpty) {
-          await _evaluateContinuousSession(finalText, persistResult: true);
+        if (unconsumed.isNotEmpty || _sessionTouchedAyahKeys.isNotEmpty) {
+          await _evaluateContinuousSession(unconsumed, persistResult: true);
         }
       } catch (e) {
         if (mounted) {
@@ -499,8 +512,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
       // Monotonic advance: never jump backwards!
       if (multi.activeAyahIndex > _sessionStartAyahIndex) {
         _sessionStartAyahIndex = multi.activeAyahIndex;
-        // Trim already-consumed words from _committedTranscript when safe
-        if (multi.consumedWordsBeforeActive > 0) {
+        if (_usingTarteelWhisper) {
+          _whisperConsumedWordCount += multi.consumedWordsBeforeActive;
+        } else if (multi.consumedWordsBeforeActive > 0) {
           final committedWords = ArabicNormalizer.splitWords(
             ArabicNormalizer.normalizeSpoken(_committedTranscript),
           );

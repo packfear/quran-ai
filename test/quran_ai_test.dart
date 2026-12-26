@@ -4,6 +4,7 @@ import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/mutashabihat_service.dart';
+import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/main.dart';
 import 'package:quran_ai/state/app_state.dart';
 
@@ -108,6 +109,12 @@ void main() {
       expect(step2.consumedWordsBeforeActive, 4);
       expect(step2.alignments[2]![0].status, WordMatchStatus.correct);
       expect(step2.alignments[2]![1].status, WordMatchStatus.pending);
+
+      final sliced = WhisperQuranService.sliceUnconsumedWords(
+        'بسم الله الرحمن الرحيم الحمد لله رب العالمين',
+        4,
+      );
+      expect(sliced, 'الحمد لله رب العالمين');
     });
   });
 

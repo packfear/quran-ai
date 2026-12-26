@@ -87,6 +87,22 @@ class WhisperQuranService {
       initialPrompt: initialPrompt,
       suppressNonSpeechTokens: true,
       keepModelLoaded: true,
+      gateRmsMin: 0.0012,
+      gateVoiceRatio: 2.0,
     );
+  }
+
+  /// Slices cumulative Whisper transcript from [consumedWordCount] onward
+  /// so completed ayahs are never re-evaluated.
+  static String sliceUnconsumedWords(
+    String cumulativeText,
+    int consumedWordCount,
+  ) {
+    final trimmed = cumulativeText.trim();
+    if (trimmed.isEmpty) return '';
+    final words = trimmed.split(RegExp(r'\s+'));
+    if (consumedWordCount <= 0) return trimmed;
+    if (consumedWordCount >= words.length) return '';
+    return words.sublist(consumedWordCount).join(' ');
   }
 }
