@@ -31,6 +31,11 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Accept Android SDK licenses
+        run: |
+          SDKMANAGER="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses || true
+
       - name: Build Android APK (Release)
         run: flutter build apk --release
 
