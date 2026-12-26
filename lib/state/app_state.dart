@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/hybrid_ai_service.dart';
+import 'package:quran_ai/data/services/whisper_quran_service.dart';
 
 enum MushafDisplayMode {
   cards,
@@ -14,8 +15,13 @@ enum MushafDisplayMode {
 class AppState extends ChangeNotifier {
   final QuranRepository repository;
   final HybridTarteelAiService aiService;
+  final WhisperQuranService whisperService;
 
   bool isInitialized = false;
+  bool whisperModelReady = false;
+  bool isDownloadingWhisper = false;
+  double whisperDownloadProgress = 0.0;
+  String? whisperError;
 
   // Reading / Wird state (defaults match reference screenshots: Al-Baqarah, Ayah 1, Page 2)
   int lastSurahId = 2;
@@ -50,7 +56,9 @@ class AppState extends ChangeNotifier {
   AppState({
     required this.repository,
     HybridTarteelAiService? aiService,
-  }) : aiService = aiService ?? HybridTarteelAiService();
+    WhisperQuranService? whisperService,
+  })  : aiService = aiService ?? HybridTarteelAiService(),
+        whisperService = whisperService ?? WhisperQuranService();
 
   double get accuracyPercent {
     if (totalAttemptedWords == 0) return 100.0;
@@ -141,7 +149,40 @@ class AppState extends ChangeNotifier {
           .toList();
     }
 
+    if (!skipAssetLoad) {
+      whisperModelReady = await whisperService.isModelDownloaded();
+    }
     isInitialized = true;
+    notifyListeners();
+  }
+
+  Future<void> downloadWhisperModel() async {
+    if (isDownloadingWhisper) return;
+    isDownloadingWhisper = true;
+    whisperDownloadProgress = 0.0;
+    whisperError = null;
+    notifyListeners();
+
+    try {
+      await whisperService.downloadModel(
+        onProgress: (p) {
+          whisperDownloadProgress = p;
+          notifyListeners();
+        },
+      );
+      whisperModelReady = true;
+    } catch (e) {
+      whisperError = 'تعذّر تحميل النموذج: $e';
+    } finally {
+      isDownloadingWhisper = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteWhisperModel() async {
+    await whisperService.deleteModel();
+    whisperModelReady = false;
+    whisperDownloadProgress = 0.0;
     notifyListeners();
   }
 

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+import 'package:whisper_ggml/whisper_ggml.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
@@ -45,9 +46,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   // Speech & Recording
   final SpeechToText _speech = SpeechToText();
   final AudioRecorder _recorder = AudioRecorder();
+  WhisperLiveSession? _whisperSession;
+  StreamSubscription? _whisperPartialsSub;
   bool _speechAvailable = false;
   bool _isListening = false;
   bool _usingLocalSpeech = false;
+  bool _usingOnDeviceWhisper = false;
   bool _repeatMode = false;
 
   int _sessionStartAyahIndex = 0;
@@ -182,6 +186,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void dispose() {
     _scrollSaveTimer?.cancel();
     _hybridChunkTimer?.cancel();
+    _whisperPartialsSub?.cancel();
+    _whisperSession?.stop();
     _pageController.dispose();
     _speech.stop();
     _recorder.dispose();
@@ -199,7 +205,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Future<void> _startRecitation() async {
     final state = context.read<AppState>();
-    final useCloudRecorder = state.aiEngineMode == AiEngineMode.hybridTarteel &&
+    final useOnDeviceWhisper = state.whisperModelReady;
+    final useCloudRecorder = !useOnDeviceWhisper &&
+        state.aiEngineMode == AiEngineMode.hybridTarteel &&
         state.huggingFaceToken.trim().isNotEmpty;
 
     setState(() {
@@ -207,11 +215,63 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _sessionStartAyahIndex = _activeAyahIndex;
       _committedTranscript = '';
       _liveTurnTranscript = '';
-      _usingLocalSpeech = !useCloudRecorder;
-      _aiSourceStatus = useCloudRecorder
-          ? 'جاري التسميع المستمر عبر Tarteel AI...'
-          : 'جاري التسميع المستمر بالمحرك المحلي...';
+      _usingOnDeviceWhisper = useOnDeviceWhisper;
+      _usingLocalSpeech = !useOnDeviceWhisper && !useCloudRecorder;
+      _aiSourceStatus = useOnDeviceWhisper
+          ? 'whisper-base-ar-quran • يعمل على الجهاز دون إنترنت'
+          : (useCloudRecorder
+              ? 'جاري التسميع المستمر عبر السحابة...'
+              : 'جاري التسميع المستمر بالمحرك المحلي...');
     });
+
+    if (useOnDeviceWhisper) {
+      try {
+        final hasPerm = await _recorder.hasPermission();
+        if (!hasPerm) {
+          if (mounted) {
+            setState(() {
+              _isListening = false;
+              _aiSourceStatus = 'يرجى منح صلاحية الميكروفون للتسميع';
+            });
+          }
+          return;
+        }
+        final pcmStream = await _recorder.startStream(
+          const RecordConfig(
+            encoder: AudioEncoder.pcm16bits,
+            sampleRate: 16000,
+            numChannels: 1,
+          ),
+        );
+        final prompt = _cleanAyahText(
+          widget.surah.id,
+          widget.surah.ayahs[_activeAyahIndex],
+        );
+        final session = await state.whisperService.startLiveSession(
+          pcm16Stream: pcmStream,
+          initialPrompt: prompt,
+        );
+        _whisperSession = session;
+        _whisperPartialsSub?.cancel();
+        _whisperPartialsSub = session.partials.listen((partial) {
+          if (!mounted || !_isListening) return;
+          final txt = partial.trim();
+          if (txt.isEmpty) return;
+          setState(() {
+            _committedTranscript = txt;
+          });
+          _evaluateContinuousSession(txt, persistResult: false);
+        });
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _isListening = false;
+            _aiSourceStatus = 'تعذّر تشغيل whisper-base-ar-quran: $e';
+          });
+        }
+      }
+      return;
+    }
 
     if (useCloudRecorder) {
       try {
@@ -251,7 +311,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         setState(() {
           _isListening = false;
           _aiSourceStatus =
-              'التعرّف الصوتي غير متاح على الجهاز — تأكد من صلاحية الميكروفون أو جرّب رمز Hugging Face / المحاكاة';
+              'حمّل نموذج whisper-base-ar-quran (81 MB) من الإعدادات لتسميع أدق دون إنترنت';
         });
       }
       return;
@@ -348,10 +408,37 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _hybridChunkTimer?.cancel();
     setState(() {
       _isListening = false;
-      if (!_usingLocalSpeech) {
-        _aiSourceStatus = 'جاري تحليل المقطع الأخير عبر Tarteel AI...';
+      if (_usingOnDeviceWhisper) {
+        _aiSourceStatus = 'جاري إنهاء التحقق عبر whisper-base-ar-quran...';
+      } else if (!_usingLocalSpeech) {
+        _aiSourceStatus = 'جاري تحليل المقطع الأخير...';
       }
     });
+
+    if (_usingOnDeviceWhisper) {
+      try {
+        await _recorder.stop();
+        await _whisperPartialsSub?.cancel();
+        final finalResult = await _whisperSession?.stop();
+        _whisperSession = null;
+        final finalText = (finalResult ?? _committedTranscript).trim();
+        if (!mounted) return;
+        setState(() {
+          _committedTranscript = finalText;
+          _aiSourceStatus = finalText.isNotEmpty
+              ? 'whisper-base-ar-quran • تم التحقق'
+              : 'لم يتم التقاط صوت واضح، حاول مجدداً';
+        });
+        if (finalText.isNotEmpty) {
+          await _evaluateContinuousSession(finalText, persistResult: true);
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _aiSourceStatus = 'خطأ في التحقق: $e');
+        }
+      }
+      return;
+    }
 
     if (_usingLocalSpeech) {
       try {

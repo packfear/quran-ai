@@ -38,7 +38,119 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.all(20),
         children: [
           const Text(
-            'الذكاء الاصطناعي للتسميع (Hybrid Tarteel AI)',
+            'نموذج التسميع القرآني دون إنترنت (Tarteel Whisper)',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.mint,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: state.whisperModelReady
+                    ? AppColors.mint.withValues(alpha: 0.45)
+                    : AppColors.border,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      state.whisperModelReady
+                          ? Icons.check_circle_rounded
+                          : Icons.cloud_download_outlined,
+                      color: state.whisperModelReady
+                          ? AppColors.mint
+                          : AppColors.gold,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'whisper-base-ar-quran (q8_0 • 81 MB)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                          Text(
+                            state.whisperModelReady
+                                ? 'مثبّت على الهاتف ويعمل 100% دون إنترنت'
+                                : 'يعمل مباشرةً على الهاتف بدقة قرآنية عالية ومجاناً',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (state.isDownloadingWhisper) ...[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(
+                    value: state.whisperDownloadProgress,
+                    backgroundColor: AppColors.surfaceElevated,
+                    color: AppColors.mint,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'جاري التحميل... ${(state.whisperDownloadProgress * 100).round()}%',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.mint,
+                    ),
+                  ),
+                ],
+                if (state.whisperError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    state.whisperError!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.error,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                if (state.whisperModelReady)
+                  OutlinedButton.icon(
+                    onPressed: state.deleteWhisperModel,
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    label: const Text('حذف النموذج من الجهاز'),
+                  )
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: state.isDownloadingWhisper
+                          ? null
+                          : state.downloadWhisperModel,
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: const Text('تحميل النموذج الآن (81 MB)'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.mint,
+                        foregroundColor: AppColors.background,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+
+          const Text(
+            'الذكاء الاصطناعي للتسميع (Hybrid)',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,

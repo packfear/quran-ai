@@ -104,6 +104,20 @@ class ArabicNormalizer {
   }
 }
 
+class _IndexedExpectedWord {
+  final int ayahIndex;
+  final int wordIndexInAyah;
+  final String rawWord;
+  final String normalizedWord;
+
+  const _IndexedExpectedWord({
+    required this.ayahIndex,
+    required this.wordIndexInAyah,
+    required this.rawWord,
+    required this.normalizedWord,
+  });
+}
+
 class RecitationAligner {
   static List<WordAlignmentResult> align({
     required String expectedUthmaniText,
@@ -128,150 +142,182 @@ class RecitationAligner {
             .toList();
   }
 
-  /// Continuously aligns [spokenText] across consecutive [ayahTexts]
-  /// starting at [startAyahIndex], with automatic resynchronization to the
-  /// next ayah and tolerance for extra/noisy spoken words.
+  /// Global Dynamic Programming (Needleman-Wunsch / Levenshtein) alignment
+  /// across consecutive [ayahTexts] starting at [startAyahIndex].
+  ///
+  /// - `similarity >= 0.70` -> [WordMatchStatus.correct] (Green)
+  /// - `similarity < 0.70` substitution -> [WordMatchStatus.wrong] (Yellow)
+  /// - skipped expected word -> [WordMatchStatus.missed] (Red)
+  /// - extra/noisy spoken word -> skipped without breaking alignment
   static MultiAyahAlignmentResult alignAcrossAyahs({
     required List<String> ayahTexts,
     required int startAyahIndex,
     required String spokenText,
+    int maxAyahWindow = 6,
   }) {
     final spokenWords = ArabicNormalizer.splitWords(
       ArabicNormalizer.normalizeSpoken(spokenText),
     );
-    final perAyah = <int, List<WordAlignmentResult>>{};
-    var spokenCursor = 0;
-    var activeIndex = startAyahIndex;
+    if (spokenWords.isEmpty || startAyahIndex >= ayahTexts.length) {
+      return MultiAyahAlignmentResult(
+        alignments: const {},
+        activeAyahIndex: startAyahIndex,
+      );
+    }
 
-    for (var offset = 0;
-        startAyahIndex + offset < ayahTexts.length;
-        offset++) {
-      final ayahIdx = startAyahIndex + offset;
-      final expectedWords = ArabicNormalizer.splitWords(ayahTexts[ayahIdx]);
-      if (spokenCursor >= spokenWords.length) break;
+    final expectedFlat = <_IndexedExpectedWord>[];
+    final ayahRawWords = <int, List<String>>{};
+    final endAyah = min(ayahTexts.length, startAyahIndex + maxAyahWindow);
 
-      final nextAyahWords = ayahIdx + 1 < ayahTexts.length
-          ? ArabicNormalizer.splitWords(ayahTexts[ayahIdx + 1])
-          : const <String>[];
-
-      final ayahResults = <WordAlignmentResult>[];
-      var i = 0;
-      var jumpedToNextAyah = false;
-
-      while (i < expectedWords.length) {
-        final expected = expectedWords[i];
-        if (spokenCursor >= spokenWords.length) {
-          ayahResults.add(WordAlignmentResult(
-            index: i,
-            expectedWord: expected,
-            status: WordMatchStatus.pending,
-          ));
-          i++;
-          continue;
-        }
-
-        final spoken = spokenWords[spokenCursor];
-        final sim = ArabicNormalizer.similarity(expected, spoken);
-
-        if (sim >= 0.62) {
-          ayahResults.add(WordAlignmentResult(
-            index: i,
-            expectedWord: expected,
-            spokenWord: spoken,
-            status: WordMatchStatus.correct,
-          ));
-          spokenCursor++;
-          i++;
-          continue;
-        }
-
-        // 1. Check if user jumped directly to the start of the NEXT ayah.
-        if (nextAyahWords.isNotEmpty &&
-            ArabicNormalizer.similarity(nextAyahWords[0], spoken) >= 0.72 &&
-            (nextAyahWords.length == 1 ||
-                (spokenCursor + 1 < spokenWords.length &&
-                    ArabicNormalizer.similarity(
-                          nextAyahWords[1],
-                          spokenWords[spokenCursor + 1],
-                        ) >=
-                        0.65))) {
-          while (i < expectedWords.length) {
-            ayahResults.add(WordAlignmentResult(
-              index: i,
-              expectedWord: expectedWords[i],
-              status: WordMatchStatus.missed,
-            ));
-            i++;
-          }
-          jumpedToNextAyah = true;
-          break;
-        }
-
-        // 2. Look ahead 1-3 words in the current ayah to detect skipped words.
-        var skippedMatchOffset = -1;
-        for (var look = 1;
-            look <= 3 && i + look < expectedWords.length;
-            look++) {
-          if (ArabicNormalizer.similarity(expectedWords[i + look], spoken) >=
-              0.68) {
-            skippedMatchOffset = look;
-            break;
-          }
-        }
-        if (skippedMatchOffset != -1) {
-          for (var s = 0; s < skippedMatchOffset; s++) {
-            ayahResults.add(WordAlignmentResult(
-              index: i + s,
-              expectedWord: expectedWords[i + s],
-              status: WordMatchStatus.missed,
-            ));
-          }
-          i += skippedMatchOffset;
-          continue;
-        }
-
-        // 3. Look ahead 1 word in spokenWords to skip extra/noisy ASR words.
-        if (spokenCursor + 1 < spokenWords.length &&
-            ArabicNormalizer.similarity(
-                  expected,
-                  spokenWords[spokenCursor + 1],
-                ) >=
-                0.70) {
-          spokenCursor++;
-          continue;
-        }
-
-        // 4. Otherwise mark this word as mispronounced/wrong.
-        ayahResults.add(WordAlignmentResult(
-          index: i,
-          expectedWord: expected,
-          spokenWord: spoken,
-          status: WordMatchStatus.wrong,
-        ));
-        spokenCursor++;
-        i++;
+    for (var aIdx = startAyahIndex; aIdx < endAyah; aIdx++) {
+      final words = ArabicNormalizer.splitWords(ayahTexts[aIdx]);
+      ayahRawWords[aIdx] = words;
+      for (var wIdx = 0; wIdx < words.length; wIdx++) {
+        expectedFlat.add(
+          _IndexedExpectedWord(
+            ayahIndex: aIdx,
+            wordIndexInAyah: wIdx,
+            rawWord: words[wIdx],
+            normalizedWord: ArabicNormalizer.normalize(words[wIdx]),
+          ),
+        );
       }
+    }
 
-      perAyah[ayahIdx] = ayahResults;
-      activeIndex = ayahIdx;
+    final n = expectedFlat.length;
+    final m = spokenWords.length;
+    if (n == 0) {
+      return MultiAyahAlignmentResult(
+        alignments: const {},
+        activeAyahIndex: startAyahIndex,
+      );
+    }
 
-      final completedAyah =
-          jumpedToNextAyah ||
-          ayahResults.every((r) => r.status != WordMatchStatus.pending);
+    // DP matrix: dp[i][j] = min cost to align expected[0..i-1] with spoken[0..j-1]
+    const double delCost = 1.1; // missed expected word
+    const double insCost = 1.0; // extra/noisy spoken word
 
-      if (completedAyah &&
-          spokenCursor < spokenWords.length &&
-          ayahIdx + 1 < ayahTexts.length) {
-        activeIndex = ayahIdx + 1;
-      } else if (!completedAyah) {
+    final dp = List.generate(n + 1, (_) => List<double>.filled(m + 1, 0.0));
+    // op: 1 = diag (match/sub), 2 = up (delete/missed expected), 3 = left (insert/extra spoken)
+    final op = List.generate(n + 1, (_) => List<int>.filled(m + 1, 0));
+
+    for (var i = 1; i <= n; i++) {
+      dp[i][0] = i * delCost;
+      op[i][0] = 2;
+    }
+    for (var j = 1; j <= m; j++) {
+      dp[0][j] = j * insCost;
+      op[0][j] = 3;
+    }
+
+    for (var i = 1; i <= n; i++) {
+      final expNorm = expectedFlat[i - 1].normalizedWord;
+      for (var j = 1; j <= m; j++) {
+        final spkNorm = spokenWords[j - 1];
+        final sim = _fastSimilarity(expNorm, spkNorm);
+        final subCost = sim >= 0.70
+            ? 0.0
+            : (sim >= 0.35 ? 0.85 : 1.5);
+
+        final diag = dp[i - 1][j - 1] + subCost;
+        final up = dp[i - 1][j] + delCost;
+        final left = dp[i][j - 1] + insCost;
+
+        if (diag <= up && diag <= left) {
+          dp[i][j] = diag;
+          op[i][j] = 1;
+        } else if (up <= left) {
+          dp[i][j] = up;
+          op[i][j] = 2;
+        } else {
+          dp[i][j] = left;
+          op[i][j] = 3;
+        }
+      }
+    }
+
+    // Semi-global prefix alignment: find best end row i for column m
+    var bestI = 1;
+    var bestScore = double.infinity;
+    for (var i = 1; i <= n; i++) {
+      if (dp[i][m] <= bestScore) {
+        bestScore = dp[i][m];
+        bestI = i;
+      }
+    }
+
+    // Backtrack from (bestI, m)
+    final alignedExpected = List<WordMatchStatus>.filled(
+      n,
+      WordMatchStatus.pending,
+    );
+    final alignedSpoken = List<String?>.filled(n, null);
+
+    var ci = bestI;
+    var cj = m;
+    while (ci > 0 || cj > 0) {
+      final step = op[ci][cj];
+      if (step == 1 && ci > 0 && cj > 0) {
+        final sim = _fastSimilarity(
+          expectedFlat[ci - 1].normalizedWord,
+          spokenWords[cj - 1],
+        );
+        alignedExpected[ci - 1] =
+            sim >= 0.70 ? WordMatchStatus.correct : WordMatchStatus.wrong;
+        alignedSpoken[ci - 1] = spokenWords[cj - 1];
+        ci--;
+        cj--;
+      } else if (step == 2 && ci > 0) {
+        alignedExpected[ci - 1] = WordMatchStatus.missed;
+        ci--;
+      } else if (cj > 0) {
+        cj--;
+      } else {
         break;
       }
+    }
+
+    // Build per-ayah results for touched ayahs
+    final perAyah = <int, List<WordAlignmentResult>>{};
+    final lastTouchedAyah = expectedFlat[bestI - 1].ayahIndex;
+
+    for (var i = 0; i < n; i++) {
+      final item = expectedFlat[i];
+      if (item.ayahIndex > lastTouchedAyah) break;
+
+      perAyah.putIfAbsent(item.ayahIndex, () => []);
+      perAyah[item.ayahIndex]!.add(
+        WordAlignmentResult(
+          index: item.wordIndexInAyah,
+          expectedWord: item.rawWord,
+          spokenWord: alignedSpoken[i],
+          status: alignedExpected[i],
+        ),
+      );
+    }
+
+    // Advance activeAyahIndex to next ayah if lastTouchedAyah is completely aligned
+    var activeIndex = lastTouchedAyah;
+    final lastList = perAyah[lastTouchedAyah];
+    if (lastList != null &&
+        lastList.every((w) => w.status != WordMatchStatus.pending) &&
+        lastTouchedAyah + 1 < ayahTexts.length) {
+      activeIndex = lastTouchedAyah + 1;
     }
 
     return MultiAyahAlignmentResult(
       alignments: perAyah,
       activeAyahIndex: activeIndex,
     );
+  }
+
+  static double _fastSimilarity(String na, String nb) {
+    if (na.isEmpty && nb.isEmpty) return 1.0;
+    if (na.isEmpty || nb.isEmpty) return 0.0;
+    if (na == nb) return 1.0;
+    final maxLen = max(na.length, nb.length);
+    final dist = ArabicNormalizer.levenshtein(na, nb);
+    return 1.0 - (dist / maxLen);
   }
 }
 
