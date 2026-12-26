@@ -56,6 +56,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _repeatMode = false;
 
   int _sessionStartAyahIndex = 0;
+  int _sessionCorrect = 0;
+  int _sessionWrong = 0;
+  int _sessionMissed = 0;
   String _committedTranscript = '';
   String _liveTurnTranscript = '';
   String _aiSourceStatus = 'محرك ترتيل • جاهز';
@@ -258,6 +261,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     setState(() {
       _isListening = true;
       _sessionStartAyahIndex = _activeAyahIndex;
+      _sessionCorrect = 0;
+      _sessionWrong = 0;
+      _sessionMissed = 0;
       _committedTranscript = '';
       _liveTurnTranscript = '';
       _usingTarteelWhisper = isTarteel;
@@ -426,10 +432,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     final previousActive = _activeAyahIndex;
     setState(() {
+      var c = 0;
+      var w = 0;
+      var m = 0;
       multi.alignments.forEach((ayahIdx, res) {
         final ayah = _activeSurah.ayahs[ayahIdx];
         _alignments['${_activeSurah.id}:${ayah.numberInSurah}'] = res;
+        for (final item in res) {
+          if (item.status == WordMatchStatus.correct) c++;
+          if (item.status == WordMatchStatus.wrong) w++;
+          if (item.status == WordMatchStatus.missed) m++;
+        }
       });
+      _sessionCorrect = c;
+      _sessionWrong = w;
+      _sessionMissed = m;
       _activeAyahIndex = multi.activeAyahIndex;
       _currentPageNumber = _activeSurah.ayahs[_activeAyahIndex].page;
     });
@@ -993,6 +1010,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
       };
 
     final spans = <InlineSpan>[];
+    int? nextWordIndex;
+    if (isActive && (_isListening || alignment != null)) {
+      if (alignment == null) {
+        nextWordIndex = 0;
+      } else {
+        for (var k = 0; k < alignment.length; k++) {
+          if (alignment[k].status == WordMatchStatus.pending) {
+            nextWordIndex = k;
+            break;
+          }
+        }
+      }
+    }
+
     for (var wIdx = 0; wIdx < words.length; wIdx++) {
       final wordResult =
           alignment != null && wIdx < alignment.length ? alignment[wIdx] : null;
@@ -1001,6 +1032,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         word: words[wIdx],
         wordResult: wordResult,
         isActiveAyah: isActive,
+        isNextWord: nextWordIndex == wIdx,
         hideUnrevealed: hideUnrevealed,
       );
 
@@ -1033,11 +1065,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
     required String word,
     required WordAlignmentResult? wordResult,
     required bool isActiveAyah,
+    required bool isNextWord,
     required bool hideUnrevealed,
   }) {
     Color color = AppColors.textPrimary;
-    Color? bgColor =
-        isActiveAyah ? AppColors.heroEmerald.withValues(alpha: 0.35) : null;
+    Color? bgColor = isNextWord
+        ? const Color(0xFF2B3E33)
+        : (isActiveAyah ? AppColors.heroEmerald.withValues(alpha: 0.28) : null);
     var displayText = word;
     var isHidden = false;
 
@@ -1080,6 +1114,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
     AppState state,
     Reciter reciter,
   ) {
+    if (_isListening) {
+      final liveText =
+          '$_committedTranscript $_liveTurnTranscript'.trim();
+      return _LiveListeningBar(
+        recognizedText: liveText,
+        correctCount: _sessionCorrect,
+        wrongCount: _sessionWrong,
+        missedCount: _sessionMissed,
+        onStop: _stopRecitation,
+      );
+    }
+
     final isHiddenMode = _mode == ReaderMode.hideMemorize;
 
     return SafeArea(
@@ -1089,8 +1135,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_isListening ||
-                _liveTurnTranscript.isNotEmpty ||
+            if (_liveTurnTranscript.isNotEmpty ||
                 _committedTranscript.isNotEmpty)
               Container(
                 margin: const EdgeInsets.only(bottom: 8),
@@ -1344,6 +1389,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           ayah: ayah,
                           fontSize: state.quranFontSize,
                           alignment: alignment,
+                          isActiveAyah: isActive,
                           hideUnrevealed: _mode == ReaderMode.hideMemorize,
                         ),
                       ],
@@ -1363,9 +1409,23 @@ class _ReaderScreenState extends State<ReaderScreen> {
     required Ayah ayah,
     required double fontSize,
     required List<WordAlignmentResult>? alignment,
+    required bool isActiveAyah,
     required bool hideUnrevealed,
   }) {
     final words = ArabicNormalizer.splitWords(_cleanAyahText(surahId, ayah));
+    int? nextWordIndex;
+    if (isActiveAyah && (_isListening || alignment != null)) {
+      if (alignment == null) {
+        nextWordIndex = 0;
+      } else {
+        for (var k = 0; k < alignment.length; k++) {
+          if (alignment[k].status == WordMatchStatus.pending) {
+            nextWordIndex = k;
+            break;
+          }
+        }
+      }
+    }
 
     return Wrap(
       spacing: 6,
@@ -1377,6 +1437,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           word: words[i],
           wordResult: wordResult,
           isActiveAyah: false,
+          isNextWord: nextWordIndex == i,
           hideUnrevealed: hideUnrevealed,
         );
 
@@ -1421,6 +1482,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
     AppState state,
     Reciter reciter,
   ) {
+    if (_isListening) {
+      final liveText =
+          '$_committedTranscript $_liveTurnTranscript'.trim();
+      return _LiveListeningBar(
+        recognizedText: liveText,
+        correctCount: _sessionCorrect,
+        wrongCount: _sessionWrong,
+        missedCount: _sessionMissed,
+        onStop: _stopRecitation,
+      );
+    }
+
     if (_mode == ReaderMode.listen) {
       return Container(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
@@ -1789,3 +1862,165 @@ class _ModeChip extends StatelessWidget {
     );
   }
 }
+
+class _LiveListeningBar extends StatelessWidget {
+  final String recognizedText;
+  final int correctCount;
+  final int wrongCount;
+  final int missedCount;
+  final VoidCallback onStop;
+
+  const _LiveListeningBar({
+    required this.recognizedText,
+    required this.correctCount,
+    required this.wrongCount,
+    required this.missedCount,
+    required this.onStop,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppColors.heroEmerald,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(
+              color: AppColors.mint.withValues(alpha: 0.25),
+            ),
+          ),
+          child: Row(
+            children: [
+              // Glowing Mint Listening Indicator
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.mint.withValues(alpha: 0.22),
+                ),
+                alignment: Alignment.center,
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.mint,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+
+              // Title, live recognized words, and 3 counter badges
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'أستمع إليك...',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      recognizedText.isNotEmpty
+                          ? recognizedText
+                          : 'اقرأ الآن وسأتابع كلماتك...',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        _LiveCounterBadge(
+                          text: '$correctCount ✓',
+                          color: AppColors.mint,
+                          bgColor: AppColors.mintDim,
+                        ),
+                        const SizedBox(width: 6),
+                        _LiveCounterBadge(
+                          text: '$missedCount ✗',
+                          color: AppColors.error,
+                          bgColor: AppColors.errorDim,
+                        ),
+                        const SizedBox(width: 6),
+                        _LiveCounterBadge(
+                          text: '$wrongCount ⊘',
+                          color: AppColors.warningYellow,
+                          bgColor: AppColors.warningYellowDim,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // White Circular Stop Button
+              GestureDetector(
+                onTap: onStop,
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.ctaLight,
+                  ),
+                  child: const Icon(
+                    Icons.stop_rounded,
+                    color: AppColors.background,
+                    size: 24,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveCounterBadge extends StatelessWidget {
+  final String text;
+  final Color color;
+  final Color bgColor;
+
+  const _LiveCounterBadge({
+    required this.text,
+    required this.color,
+    required this.bgColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
