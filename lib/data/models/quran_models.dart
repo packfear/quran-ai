@@ -401,3 +401,37 @@ class SmartGoal {
   }
 }
 
+class RecentReadItem {
+  final int surahId;
+  final String surahName;
+  final int ayahNumber;
+  final int page;
+  final DateTime readAt;
+
+  const RecentReadItem({
+    required this.surahId,
+    required this.surahName,
+    required this.ayahNumber,
+    required this.page,
+    required this.readAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'surahId': surahId,
+        'surahName': surahName,
+        'ayahNumber': ayahNumber,
+        'page': page,
+        'readAt': readAt.toIso8601String(),
+      };
+
+  factory RecentReadItem.fromJson(Map<String, dynamic> json) {
+    return RecentReadItem(
+      surahId: json['surahId'] as int,
+      surahName: json['surahName'] as String,
+      ayahNumber: json['ayahNumber'] as int,
+      page: json['page'] as int,
+      readAt: DateTime.parse(json['readAt'] as String),
+    );
+  }
+}
+

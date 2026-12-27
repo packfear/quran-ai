@@ -70,10 +70,11 @@ class AppState extends ChangeNotifier {
   TarteelModelVariant tarteelModelVariant = TarteelModelVariant.tiny;
   String groqApiKey = '';
 
-  // Mistakes, Bookmarks & Smart Goals
+  // Mistakes, Bookmarks, Smart Goals & Recent Reads
   List<MistakeRecord> mistakes = [];
   List<BookmarkItem> bookmarks = [];
   List<SmartGoal> smartGoals = [];
+  List<RecentReadItem> recentReads = [];
 
   AppState({
     required this.repository,
@@ -217,6 +218,25 @@ class AppState extends ChangeNotifier {
       ];
     }
 
+    final recentStr = prefs.getString('recentReads');
+    if (recentStr != null) {
+      final list = jsonDecode(recentStr) as List<dynamic>;
+      recentReads = list
+          .map((e) => RecentReadItem.fromJson(e as Map<String, dynamic>))
+          .take(5)
+          .toList();
+    } else {
+      recentReads = [
+        RecentReadItem(
+          surahId: lastSurahId,
+          surahName: lastSurah?.name ?? 'سورة البقرة',
+          ayahNumber: lastAyahNumber,
+          page: lastPage,
+          readAt: DateTime.now(),
+        ),
+      ];
+    }
+
     dismissedUpdateTag = prefs.getString('dismissedUpdateTag');
 
     if (!skipAssetLoad) {
@@ -292,6 +312,26 @@ class AppState extends ChangeNotifier {
     lastSurahId = surahId;
     lastAyahNumber = ayahNumber;
     lastPage = page;
+
+    final surahName =
+        repository.getSurah(surahId)?.name ?? 'سورة $surahId';
+    recentReads.removeWhere(
+      (r) => r.surahId == surahId && r.ayahNumber == ayahNumber,
+    );
+    recentReads.insert(
+      0,
+      RecentReadItem(
+        surahId: surahId,
+        surahName: surahName,
+        ayahNumber: ayahNumber,
+        page: page,
+        readAt: DateTime.now(),
+      ),
+    );
+    if (recentReads.length > 5) {
+      recentReads = recentReads.sublist(0, 5);
+    }
+
     final goalsChanged = _applyGoalProgress(
       surahId: surahId,
       ayahNumber: ayahNumber,
@@ -302,6 +342,10 @@ class AppState extends ChangeNotifier {
     await prefs.setInt('lastSurahId', surahId);
     await prefs.setInt('lastAyahNumber', ayahNumber);
     await prefs.setInt('lastPage', page);
+    await prefs.setString(
+      'recentReads',
+      jsonEncode(recentReads.map((e) => e.toJson()).toList()),
+    );
     if (goalsChanged) {
       await _persistSmartGoals();
     }

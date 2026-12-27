@@ -5,6 +5,7 @@ import 'package:record/record.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:whisper_ggml/whisper_ggml.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/reader_screen.dart';
@@ -113,43 +114,141 @@ class _MushafScreenState extends State<MushafScreen> {
                 ),
                 const SizedBox(height: 14),
 
-                // Quick Cards Row
+                // Recent Reads (last 5 ayahs side-by-side)
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: _QuickShortcutCard(
-                        title: 'آخر قراءة',
-                        subtitle:
-                            '${lastSurah?.name ?? 'سورة البقرة'} • ${state.lastAyahNumber}',
-                        icon: Icons.menu_book_rounded,
-                        iconColor: AppColors.mint,
-                        iconBg: AppColors.mintDim,
-                        onTap: () {
-                          if (lastSurah != null) {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => ReaderScreen(
-                                  surah: lastSurah,
-                                  initialAyahNumber: state.lastAyahNumber,
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                      ),
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.menu_book_rounded,
+                          size: 17,
+                          color: AppColors.mint,
+                        ),
+                        SizedBox(width: 6),
+                        Text(
+                          'آخر قراءة',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _QuickShortcutCard(
-                        title: 'التلاوات',
-                        subtitle: '${state.availableReciters.length} قرّاء',
-                        icon: Icons.headphones_outlined,
-                        iconColor: AppColors.gold,
-                        iconBg: AppColors.goldDim,
-                        onTap: () => _showRecitersSheet(context, state),
+                    Text(
+                      'آخر ${state.recentReads.length} آيات',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 76,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: state.recentReads.isNotEmpty
+                        ? state.recentReads.length
+                        : 1,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) {
+                      final item = state.recentReads.isNotEmpty
+                          ? state.recentReads[index]
+                          : RecentReadItem(
+                              surahId: state.lastSurahId,
+                              surahName: lastSurah?.name ?? 'سورة البقرة',
+                              ayahNumber: state.lastAyahNumber,
+                              page: state.lastPage,
+                              readAt: DateTime.now(),
+                            );
+                      final isLatest = index == 0;
+                      return Material(
+                        color: isLatest
+                            ? AppColors.heroEmerald.withValues(alpha: 0.4)
+                            : AppColors.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () {
+                            final targetSurah =
+                                repo.getSurah(item.surahId) ?? lastSurah;
+                            if (targetSurah != null) {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ReaderScreen(
+                                    surah: targetSurah,
+                                    initialAyahNumber: item.ayahNumber,
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          child: Container(
+                            width: 164,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: isLatest
+                                    ? AppColors.mint.withValues(alpha: 0.5)
+                                    : AppColors.border,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  item.surahName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'الآية ${item.ayahNumber} • ص ${item.page}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: isLatest
+                                        ? AppColors.mint
+                                        : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Full-width Recitations Card below Recent Reads
+                SizedBox(
+                  width: double.infinity,
+                  child: _QuickShortcutCard(
+                    title: 'التلاوات',
+                    subtitle:
+                        '${state.availableReciters.length} قرّاء • ${state.currentReciter.nameAr}',
+                    icon: Icons.headphones_outlined,
+                    iconColor: AppColors.gold,
+                    iconBg: AppColors.goldDim,
+                    onTap: () => _showRecitersSheet(context, state),
+                  ),
                 ),
                 const SizedBox(height: 16),
 

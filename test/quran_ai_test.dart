@@ -239,6 +239,17 @@ void main() {
       await appState.deleteSmartGoal(addedId);
       expect(appState.smartGoals.length, initialGoals);
 
+      // Test recentReads keeps last 5 unique ayahs, newest first
+      for (var i = 1; i <= 6; i++) {
+        await appState.updateLastRead(surahId: 2, ayahNumber: i, page: 2);
+      }
+      expect(appState.recentReads.length, 5);
+      expect(appState.recentReads.first.ayahNumber, 6);
+      expect(appState.recentReads.last.ayahNumber, 2);
+      await appState.updateLastRead(surahId: 2, ayahNumber: 3, page: 2);
+      expect(appState.recentReads.length, 5);
+      expect(appState.recentReads.first.ayahNumber, 3);
+
       expect(appState.mushafDisplayMode, MushafDisplayMode.cards);
       await appState.setMushafDisplayMode(MushafDisplayMode.paperContinuous);
       expect(appState.mushafDisplayMode, MushafDisplayMode.paperContinuous);
