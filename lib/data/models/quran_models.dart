@@ -199,6 +199,10 @@ class SmartGoal {
   final SmartGoalFrequency frequency;
   final int? targetSurahId;
   final int? targetJuz;
+  final int targetAyahCount;
+  final Set<String> completedAyahKeys;
+  final String? progressPeriodKey;
+  final List<String> completedPeriods;
   final String? lastCompletedKey;
   final DateTime createdAt;
 
@@ -209,6 +213,10 @@ class SmartGoal {
     required this.frequency,
     this.targetSurahId,
     this.targetJuz,
+    this.targetAyahCount = 10,
+    this.completedAyahKeys = const {},
+    this.progressPeriodKey,
+    this.completedPeriods = const [],
     this.lastCompletedKey,
     required this.createdAt,
   });
@@ -226,8 +234,8 @@ class SmartGoal {
       };
 
   bool isCompletedForPeriod(DateTime now) {
-    if (lastCompletedKey == null) return false;
-    return lastCompletedKey == currentPeriodKey(now);
+    final key = currentPeriodKey(now);
+    return lastCompletedKey == key || completedPeriods.contains(key);
   }
 
   static String periodKeyFor(SmartGoalFrequency freq, DateTime now) {
@@ -241,7 +249,89 @@ class SmartGoal {
 
   String currentPeriodKey(DateTime now) => periodKeyFor(frequency, now);
 
-  SmartGoal copyWith({String? lastCompletedKey, bool clearCompleted = false}) {
+  int currentProgressCount(DateTime now) {
+    if (isCompletedForPeriod(now)) return targetAyahCount;
+    final key = currentPeriodKey(now);
+    if (progressPeriodKey != key) return 0;
+    return completedAyahKeys.length.clamp(0, targetAyahCount);
+  }
+
+  double progressRatio(DateTime now) {
+    if (targetAyahCount <= 0) {
+      return isCompletedForPeriod(now) ? 1.0 : 0.0;
+    }
+    return (currentProgressCount(now) / targetAyahCount).clamp(0.0, 1.0);
+  }
+
+  int streakCount(DateTime now) {
+    if (completedPeriods.isEmpty && lastCompletedKey == null) return 0;
+    final set = {...completedPeriods};
+    if (lastCompletedKey != null) set.add(lastCompletedKey!);
+
+    final stepDays = frequency == SmartGoalFrequency.daily ? 1 : 7;
+    var cursor = now;
+    if (!set.contains(periodKeyFor(frequency, cursor))) {
+      cursor = cursor.subtract(Duration(days: stepDays));
+      if (!set.contains(periodKeyFor(frequency, cursor))) {
+        return 0;
+      }
+    }
+    var count = 0;
+    while (set.contains(periodKeyFor(frequency, cursor))) {
+      count++;
+      cursor = cursor.subtract(Duration(days: stepDays));
+      if (count > 365) break;
+    }
+    return count;
+  }
+
+  SmartGoal recordAyahProgress(DateTime now, String ayahKey) {
+    final periodKey = currentPeriodKey(now);
+    final baseKeys =
+        progressPeriodKey == periodKey ? {...completedAyahKeys} : <String>{};
+    baseKeys.add(ayahKey);
+    final reachedTarget =
+        targetAyahCount > 0 && baseKeys.length >= targetAyahCount;
+    final updatedPeriods = [...completedPeriods];
+    if (reachedTarget && !updatedPeriods.contains(periodKey)) {
+      updatedPeriods.add(periodKey);
+    }
+    return copyWith(
+      completedAyahKeys: baseKeys,
+      progressPeriodKey: periodKey,
+      completedPeriods: updatedPeriods,
+      lastCompletedKey: reachedTarget ? periodKey : lastCompletedKey,
+    );
+  }
+
+  SmartGoal toggleCompletion(DateTime now) {
+    final periodKey = currentPeriodKey(now);
+    final done = isCompletedForPeriod(now);
+    final updatedPeriods = [...completedPeriods];
+    if (done) {
+      updatedPeriods.remove(periodKey);
+      return copyWith(
+        clearCompleted: true,
+        completedPeriods: updatedPeriods,
+      );
+    } else {
+      if (!updatedPeriods.contains(periodKey)) {
+        updatedPeriods.add(periodKey);
+      }
+      return copyWith(
+        lastCompletedKey: periodKey,
+        completedPeriods: updatedPeriods,
+      );
+    }
+  }
+
+  SmartGoal copyWith({
+    String? lastCompletedKey,
+    bool clearCompleted = false,
+    Set<String>? completedAyahKeys,
+    String? progressPeriodKey,
+    List<String>? completedPeriods,
+  }) {
     return SmartGoal(
       id: id,
       title: title,
@@ -249,6 +339,10 @@ class SmartGoal {
       frequency: frequency,
       targetSurahId: targetSurahId,
       targetJuz: targetJuz,
+      targetAyahCount: targetAyahCount,
+      completedAyahKeys: completedAyahKeys ?? this.completedAyahKeys,
+      progressPeriodKey: progressPeriodKey ?? this.progressPeriodKey,
+      completedPeriods: completedPeriods ?? this.completedPeriods,
       lastCompletedKey:
           clearCompleted ? null : (lastCompletedKey ?? this.lastCompletedKey),
       createdAt: createdAt,
@@ -262,6 +356,10 @@ class SmartGoal {
         'frequency': frequency.name,
         'targetSurahId': targetSurahId,
         'targetJuz': targetJuz,
+        'targetAyahCount': targetAyahCount,
+        'completedAyahKeys': completedAyahKeys.toList(),
+        'progressPeriodKey': progressPeriodKey,
+        'completedPeriods': completedPeriods,
         'lastCompletedKey': lastCompletedKey,
         'createdAt': createdAt.toIso8601String(),
       };
@@ -269,6 +367,9 @@ class SmartGoal {
   factory SmartGoal.fromJson(Map<String, dynamic> json) {
     final catName = json['category'] as String? ?? 'read';
     final freqName = json['frequency'] as String? ?? 'daily';
+    final keysRaw = (json['completedAyahKeys'] as List<dynamic>?) ?? const [];
+    final periodsRaw =
+        (json['completedPeriods'] as List<dynamic>?) ?? const [];
     return SmartGoal(
       id: json['id'] as String,
       title: json['title'] as String,
@@ -282,6 +383,10 @@ class SmartGoal {
       ),
       targetSurahId: json['targetSurahId'] as int?,
       targetJuz: json['targetJuz'] as int?,
+      targetAyahCount: (json['targetAyahCount'] as num?)?.toInt() ?? 10,
+      completedAyahKeys: keysRaw.map((e) => e as String).toSet(),
+      progressPeriodKey: json['progressPeriodKey'] as String?,
+      completedPeriods: periodsRaw.map((e) => e as String).toList(),
       lastCompletedKey: json['lastCompletedKey'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
     );

@@ -267,7 +267,15 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
+          if (state.smartGoals.isNotEmpty) ...[
+            _HomeGoalTrackingCard(
+              state: state,
+              onOpenGoalsTab: () => onNavigateTab(3),
+            ),
+            const SizedBox(height: 20),
+          ] else
+            const SizedBox(height: 6),
 
           // Progress Section
           const Row(
@@ -517,6 +525,138 @@ class _HomeStatCard extends StatelessWidget {
               fontSize: 12,
               color: AppColors.textSecondary,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HomeGoalTrackingCard extends StatelessWidget {
+  final AppState state;
+  final VoidCallback onOpenGoalsTab;
+
+  const _HomeGoalTrackingCard({
+    required this.state,
+    required this.onOpenGoalsTab,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final completed = state.completedGoalsCount(now);
+    final total = state.smartGoals.length;
+    final progress = state.overallGoalsProgress(now);
+    final nextGoal = state.smartGoals.firstWhere(
+      (g) => !g.isCompletedForPeriod(now),
+      orElse: () => state.smartGoals.first,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.track_changes_rounded,
+                    color: AppColors.mint,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'متابعة الأهداف',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              TextButton(
+                onPressed: onOpenGoalsTab,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  '$completed/$total مكتمل',
+                  style: const TextStyle(
+                    color: AppColors.mint,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 6,
+              backgroundColor: AppColors.surfaceElevated,
+              color: AppColors.mint,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  nextGoal.isCompletedForPeriod(now)
+                      ? 'أتممت جميع أهدافك الحالية، أحسنت!'
+                      : '${nextGoal.title} (${nextGoal.currentProgressCount(now)}/${nextGoal.targetAyahCount} آية)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+              if (!nextGoal.isCompletedForPeriod(now))
+                TextButton(
+                  onPressed: () {
+                    final surah = state.repository
+                        .getSurah(nextGoal.targetSurahId ?? state.lastSurahId);
+                    if (surah != null) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ReaderScreen(surah: surah),
+                        ),
+                      );
+                    } else {
+                      onOpenGoalsTab();
+                    }
+                  },
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'تابع',
+                    style: TextStyle(
+                      color: AppColors.gold,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ],
       ),

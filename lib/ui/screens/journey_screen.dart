@@ -616,9 +616,11 @@ class _SmartGoalsSection extends StatelessWidget {
 
   void _showAddGoalDialog(BuildContext context) {
     final titleCtrl = TextEditingController();
+    final ayahCountCtrl = TextEditingController(text: '10');
     var category = SmartGoalCategory.read;
     var frequency = SmartGoalFrequency.daily;
     int? targetSurahId;
+    int? targetJuz;
 
     showDialog(
       context: context,
@@ -653,6 +655,7 @@ class _SmartGoalsSection extends StatelessWidget {
                               category = SmartGoalCategory.read;
                               frequency = SmartGoalFrequency.friday;
                               targetSurahId = 18;
+                              targetJuz = null;
                             });
                           },
                         ),
@@ -664,17 +667,20 @@ class _SmartGoalsSection extends StatelessWidget {
                               category = SmartGoalCategory.review;
                               frequency = SmartGoalFrequency.weekly;
                               targetSurahId = 78;
+                              targetJuz = 30;
                             });
                           },
                         ),
                         ActionChip(
-                          label: const Text('حفظ وجه يومياً'),
+                          label: const Text('ورد 15 آية يومياً'),
                           onPressed: () {
                             setDialogState(() {
-                              titleCtrl.text = 'حفظ وجه يومياً';
+                              titleCtrl.text = 'ورد 15 آية يومياً';
                               category = SmartGoalCategory.memorize;
                               frequency = SmartGoalFrequency.daily;
-                              targetSurahId = state.lastSurahId;
+                              targetSurahId = null;
+                              targetJuz = null;
+                              ayahCountCtrl.text = '15';
                             });
                           },
                         ),
@@ -688,6 +694,17 @@ class _SmartGoalsSection extends StatelessWidget {
                         hintText: 'مثال: مراجعة سورة الملك',
                       ),
                     ),
+                    if (targetSurahId == null && targetJuz == null) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: ayahCountCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'عدد الآيات المستهدفة',
+                          hintText: '10',
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     const Text(
                       'نوع الهدف',
@@ -754,11 +771,17 @@ class _SmartGoalsSection extends StatelessWidget {
                 FilledButton(
                   onPressed: () {
                     if (titleCtrl.text.trim().isEmpty) return;
+                    final customCount = int.tryParse(ayahCountCtrl.text.trim());
                     state.addSmartGoal(
                       title: titleCtrl.text,
                       category: category,
                       frequency: frequency,
                       targetSurahId: targetSurahId,
+                      targetJuz: targetJuz,
+                      targetAyahCount:
+                          (targetSurahId == null && targetJuz == null)
+                              ? (customCount ?? 10)
+                              : null,
                     );
                     Navigator.pop(ctx);
                   },
@@ -775,6 +798,9 @@ class _SmartGoalsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
+    final completedCount = state.completedGoalsCount(now);
+    final totalCount = state.smartGoals.length;
+    final overallProgress = state.overallGoalsProgress(now);
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -789,11 +815,11 @@ class _SmartGoalsSection extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Column(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'أهداف ذكية',
+                  const Text(
+                    'متابعة الأهداف',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
@@ -801,10 +827,13 @@ class _SmartGoalsSection extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'للحفظ والمراجعة والقراءة',
-                    style: TextStyle(
+                    totalCount == 0
+                        ? 'للحفظ والمراجعة والقراءة'
+                        : 'أنجزت $completedCount من $totalCount أهداف (${(overallProgress * 100).round()}%)',
+                    style: const TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: AppColors.mint,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -816,6 +845,18 @@ class _SmartGoalsSection extends StatelessWidget {
               ),
             ],
           ),
+          if (totalCount > 0) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: overallProgress,
+                minHeight: 7,
+                backgroundColor: AppColors.surfaceElevated,
+                color: AppColors.mint,
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           if (state.smartGoals.isEmpty)
             const Text(
@@ -825,6 +866,9 @@ class _SmartGoalsSection extends StatelessWidget {
           else
             ...state.smartGoals.map((goal) {
               final done = goal.isCompletedForPeriod(now);
+              final progress = goal.progressRatio(now);
+              final currentAyahs = goal.currentProgressCount(now);
+              final streak = goal.streakCount(now);
               final catColor = switch (goal.category) {
                 SmartGoalCategory.memorize => AppColors.mint,
                 SmartGoalCategory.review => AppColors.gold,
@@ -833,7 +877,7 @@ class _SmartGoalsSection extends StatelessWidget {
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
                 decoration: BoxDecoration(
                   color: AppColors.surfaceElevated,
                   borderRadius: BorderRadius.circular(16),
@@ -843,65 +887,123 @@ class _SmartGoalsSection extends StatelessWidget {
                         : AppColors.border,
                   ),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Checkbox(
-                      value: done,
-                      activeColor: AppColors.mint,
-                      onChanged: (_) =>
-                          state.toggleSmartGoalCompletion(goal.id),
-                    ),
-                    Expanded(
-                      child: InkWell(
-                        onTap: goal.targetSurahId == null
-                            ? null
-                            : () {
-                                final surah = state.repository
-                                    .getSurah(goal.targetSurahId!);
-                                if (surah != null) {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => ReaderScreen(surah: surah),
-                                    ),
-                                  );
-                                }
-                              },
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              goal.title,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14.5,
-                                decoration: done
-                                    ? TextDecoration.lineThrough
-                                    : TextDecoration.none,
-                                color: done
-                                    ? AppColors.textMuted
-                                    : AppColors.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${goal.categoryLabel} • ${goal.frequencyLabel}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: catColor,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
+                    Row(
+                      children: [
+                        Checkbox(
+                          value: done,
+                          activeColor: AppColors.mint,
+                          onChanged: (_) =>
+                              state.toggleSmartGoalCompletion(goal.id),
                         ),
-                      ),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              final targetId =
+                                  goal.targetSurahId ?? state.lastSurahId;
+                              final surah = state.repository.getSurah(targetId);
+                              if (surah != null) {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => ReaderScreen(surah: surah),
+                                  ),
+                                );
+                              }
+                            },
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        goal.title,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14.5,
+                                          decoration: done
+                                              ? TextDecoration.lineThrough
+                                              : TextDecoration.none,
+                                          color: done
+                                              ? AppColors.textMuted
+                                              : AppColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (streak > 0)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.goldDim,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          '🔥 $streak',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.gold,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${goal.categoryLabel} • ${goal.frequencyLabel} • $currentAyahs/${goal.targetAyahCount} آية',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: catColor,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => state.deleteSmartGoal(goal.id),
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 19,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => state.deleteSmartGoal(goal.id),
-                      icon: const Icon(
-                        Icons.delete_outline_rounded,
-                        size: 19,
-                        color: AppColors.textMuted,
+                    const SizedBox(height: 6),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: progress,
+                                minHeight: 5,
+                                backgroundColor: AppColors.surface,
+                                color: done ? AppColors.mint : catColor,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${(progress * 100).round()}%',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

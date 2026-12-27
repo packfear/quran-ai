@@ -219,18 +219,23 @@ void main() {
       expect(appState.riwayah, QuranRiwayah.hafs);
       expect(appState.currentReciter.id, 'husary');
 
-      // Test SmartGoals CRUD
+      // Test SmartGoals CRUD & Automatic Goal Tracking
       final initialGoals = appState.smartGoals.length;
       await appState.addSmartGoal(
-        title: 'سورة الملك قبل النوم',
+        title: 'آية يومية من البقرة',
         category: SmartGoalCategory.read,
         frequency: SmartGoalFrequency.daily,
-        targetSurahId: 67,
+        targetSurahId: 2,
+        targetAyahCount: 1,
       );
       expect(appState.smartGoals.length, initialGoals + 1);
       final addedId = appState.smartGoals.first.id;
-      await appState.toggleSmartGoalCompletion(addedId);
+      expect(appState.smartGoals.first.isCompletedForPeriod(DateTime.now()), isFalse);
+      await appState.recordGoalProgress(surahId: 2, ayahNumber: 1);
       expect(appState.smartGoals.first.isCompletedForPeriod(DateTime.now()), isTrue);
+      expect(appState.smartGoals.first.streakCount(DateTime.now()), 1);
+      await appState.toggleSmartGoalCompletion(addedId);
+      expect(appState.smartGoals.first.isCompletedForPeriod(DateTime.now()), isFalse);
       await appState.deleteSmartGoal(addedId);
       expect(appState.smartGoals.length, initialGoals);
 

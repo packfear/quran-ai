@@ -201,6 +201,7 @@ class AppState extends ChangeNotifier {
           category: SmartGoalCategory.read,
           frequency: SmartGoalFrequency.friday,
           targetSurahId: 18,
+          targetAyahCount: 110,
           createdAt: DateTime.now(),
         ),
         SmartGoal(
@@ -210,6 +211,7 @@ class AppState extends ChangeNotifier {
           frequency: SmartGoalFrequency.weekly,
           targetSurahId: 78,
           targetJuz: 30,
+          targetAyahCount: 564,
           createdAt: DateTime.now(),
         ),
       ];
@@ -290,12 +292,19 @@ class AppState extends ChangeNotifier {
     lastSurahId = surahId;
     lastAyahNumber = ayahNumber;
     lastPage = page;
+    final goalsChanged = _applyGoalProgress(
+      surahId: surahId,
+      ayahNumber: ayahNumber,
+    );
     notifyListeners();
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('lastSurahId', surahId);
     await prefs.setInt('lastAyahNumber', ayahNumber);
     await prefs.setInt('lastPage', page);
+    if (goalsChanged) {
+      await _persistSmartGoals();
+    }
   }
 
   Future<void> recordRecitationSession({
@@ -429,13 +438,107 @@ class AppState extends ChangeNotifier {
     await prefs.setInt('riwayah', newRiwayah.index);
   }
 
+  int completedGoalsCount([DateTime? now]) {
+    final dt = now ?? DateTime.now();
+    return smartGoals.where((g) => g.isCompletedForPeriod(dt)).length;
+  }
+
+  double overallGoalsProgress([DateTime? now]) {
+    if (smartGoals.isEmpty) return 0.0;
+    final dt = now ?? DateTime.now();
+    final sum = smartGoals.fold<double>(
+      0.0,
+      (acc, g) => acc + g.progressRatio(dt),
+    );
+    return (sum / smartGoals.length).clamp(0.0, 1.0);
+  }
+
+  int _resolveTargetAyahCount({
+    int? targetSurahId,
+    int? targetJuz,
+    int? customAyahCount,
+  }) {
+    if (customAyahCount != null && customAyahCount > 0) return customAyahCount;
+    if (targetJuz != null) {
+      var count = 0;
+      for (final surah in repository.surahs) {
+        for (final ayah in surah.ayahs) {
+          if (ayah.juz == targetJuz) count++;
+        }
+      }
+      if (count > 0) return count;
+    }
+    if (targetSurahId != null) {
+      final surah = repository.getSurah(targetSurahId);
+      if (surah != null && surah.ayahs.isNotEmpty) {
+        return surah.ayahs.length;
+      }
+    }
+    return 10;
+  }
+
+  bool _applyGoalProgress({
+    required int surahId,
+    required int ayahNumber,
+  }) {
+    if (smartGoals.isEmpty) return false;
+    final now = DateTime.now();
+    final surah = repository.getSurah(surahId);
+    int? ayahJuz;
+    if (surah != null) {
+      for (final a in surah.ayahs) {
+        if (a.numberInSurah == ayahNumber) {
+          ayahJuz = a.juz;
+          break;
+        }
+      }
+    }
+    final ayahKey = '$surahId:$ayahNumber';
+    var changed = false;
+
+    for (var i = 0; i < smartGoals.length; i++) {
+      final g = smartGoals[i];
+      if (g.isCompletedForPeriod(now)) continue;
+
+      final matchesSurah = g.targetSurahId != null && g.targetSurahId == surahId && g.targetJuz == null;
+      final matchesJuz = g.targetJuz != null && ayahJuz != null && g.targetJuz == ayahJuz;
+      final matchesGeneral = g.targetSurahId == null && g.targetJuz == null;
+
+      if (matchesSurah || matchesJuz || matchesGeneral) {
+        final updated = g.recordAyahProgress(now, ayahKey);
+        if (updated.completedAyahKeys.length != g.completedAyahKeys.length ||
+            updated.isCompletedForPeriod(now) != g.isCompletedForPeriod(now)) {
+          smartGoals[i] = updated;
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
+  Future<void> recordGoalProgress({
+    required int surahId,
+    required int ayahNumber,
+  }) async {
+    if (_applyGoalProgress(surahId: surahId, ayahNumber: ayahNumber)) {
+      notifyListeners();
+      await _persistSmartGoals();
+    }
+  }
+
   Future<void> addSmartGoal({
     required String title,
     required SmartGoalCategory category,
     required SmartGoalFrequency frequency,
     int? targetSurahId,
     int? targetJuz,
+    int? targetAyahCount,
   }) async {
+    final resolvedCount = _resolveTargetAyahCount(
+      targetSurahId: targetSurahId,
+      targetJuz: targetJuz,
+      customAyahCount: targetAyahCount,
+    );
     smartGoals.insert(
       0,
       SmartGoal(
@@ -445,6 +548,7 @@ class AppState extends ChangeNotifier {
         frequency: frequency,
         targetSurahId: targetSurahId,
         targetJuz: targetJuz,
+        targetAyahCount: resolvedCount,
         createdAt: DateTime.now(),
       ),
     );
@@ -457,10 +561,7 @@ class AppState extends ChangeNotifier {
     if (idx < 0) return;
     final goal = smartGoals[idx];
     final now = DateTime.now();
-    final done = goal.isCompletedForPeriod(now);
-    smartGoals[idx] = done
-        ? goal.copyWith(clearCompleted: true)
-        : goal.copyWith(lastCompletedKey: goal.currentPeriodKey(now));
+    smartGoals[idx] = goal.toggleCompletion(now);
     notifyListeners();
     await _persistSmartGoals();
   }
