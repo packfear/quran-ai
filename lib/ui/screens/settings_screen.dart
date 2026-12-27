@@ -307,6 +307,159 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 22),
+
+          const Text(
+            'تحديثات التطبيق',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.mint,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: state.availableUpdate != null
+                    ? AppColors.mint.withValues(alpha: 0.45)
+                    : AppColors.border,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      state.availableUpdate != null
+                          ? Icons.system_update_rounded
+                          : Icons.verified_outlined,
+                      color: state.availableUpdate != null
+                          ? AppColors.mint
+                          : AppColors.gold,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'الإصدار الحالي: v${state.currentAppVersion}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                          Text(
+                            state.availableUpdate != null
+                                ? 'تحديث جديد متاح: v${state.availableUpdate!.displayVersion}${state.availableUpdate!.formattedSize.isNotEmpty ? ' (${state.availableUpdate!.formattedSize})' : ''}'
+                                : (state.updateStatusMessage ??
+                                    'تحقق من توفر إصدار أحدث عبر GitHub Releases'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: state.availableUpdate != null
+                                  ? AppColors.mint
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (state.availableUpdate != null &&
+                    state.availableUpdate!.releaseNotes.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceElevated,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      state.availableUpdate!.releaseNotes,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+                if (state.isDownloadingUpdate) ...[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(
+                    value: state.updateDownloadProgress > 0
+                        ? state.updateDownloadProgress
+                        : null,
+                    backgroundColor: AppColors.surfaceElevated,
+                    color: AppColors.mint,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'جاري تحميل التحديث... ${(state.updateDownloadProgress * 100).round()}%',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.mint,
+                    ),
+                  ),
+                ],
+                if (state.updateError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    state.updateError!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.error,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                if (state.availableUpdate != null)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: state.isDownloadingUpdate
+                          ? null
+                          : state.downloadAndInstallUpdate,
+                      icon: const Icon(Icons.download_for_offline_rounded,
+                          size: 18),
+                      label: const Text('تحميل وتثبيت التحديث'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.mint,
+                        foregroundColor: AppColors.background,
+                      ),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: state.isCheckingUpdate
+                          ? null
+                          : () => state.checkForUpdates(silent: false),
+                      icon: state.isCheckingUpdate
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.mint,
+                              ),
+                            )
+                          : const Icon(Icons.refresh_rounded, size: 18),
+                      label: Text(state.isCheckingUpdate
+                          ? 'جاري التحقق...'
+                          : 'التحقق من التحديثات'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/home_screen.dart';
 import 'package:quran_ai/ui/screens/journey_screen.dart';
 import 'package:quran_ai/ui/screens/mushaf_screen.dart';
@@ -14,13 +16,120 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
+  String? _promptedUpdateTag;
 
   void _setTab(int index) {
     setState(() => _currentIndex = index);
   }
 
+  void _maybeShowUpdateDialog(AppState state) {
+    final update = state.availableUpdate;
+    if (update == null) return;
+    if (update.tagName == state.dismissedUpdateTag) return;
+    if (_promptedUpdateTag == update.tagName) return;
+
+    _promptedUpdateTag = update.tagName;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (ctx) {
+          final watched = context.watch<AppState>();
+          return AlertDialog(
+            backgroundColor: AppColors.surface,
+            title: Row(
+              children: [
+                const Icon(Icons.system_update_rounded, color: AppColors.mint),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('تحديث جديد متاح (v${update.displayVersion})'),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'الإصدار الحالي: v${watched.currentAppVersion}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                if (update.releaseNotes.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 160),
+                    child: SingleChildScrollView(
+                      child: Text(
+                        update.releaseNotes,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ),
+                ],
+                if (watched.isDownloadingUpdate) ...[
+                  const SizedBox(height: 14),
+                  LinearProgressIndicator(
+                    value: watched.updateDownloadProgress > 0
+                        ? watched.updateDownloadProgress
+                        : null,
+                    backgroundColor: AppColors.surfaceElevated,
+                    color: AppColors.mint,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'جاري التحميل... ${(watched.updateDownloadProgress * 100).round()}%',
+                    style: const TextStyle(fontSize: 12, color: AppColors.mint),
+                  ),
+                ],
+                if (watched.updateError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    watched.updateError!,
+                    style: const TextStyle(fontSize: 12, color: AppColors.error),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: watched.isDownloadingUpdate
+                    ? null
+                    : () {
+                        state.dismissUpdate();
+                        Navigator.pop(ctx);
+                      },
+                child: const Text('لاحقاً'),
+              ),
+              FilledButton(
+                onPressed: watched.isDownloadingUpdate
+                    ? null
+                    : () async {
+                        await state.downloadAndInstallUpdate();
+                        if (ctx.mounted && watched.updateError == null) {
+                          Navigator.pop(ctx);
+                        }
+                      },
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.mint,
+                  foregroundColor: AppColors.background,
+                ),
+                child: const Text('تحديث الآن'),
+              ),
+            ],
+          );
+        },
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    _maybeShowUpdateDialog(state);
+
     final pages = [
       HomeScreen(onNavigateTab: _setTab),
       const MushafScreen(),

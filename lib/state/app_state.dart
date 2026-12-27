@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
+import 'package:quran_ai/data/services/app_update_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 
 enum MushafDisplayMode {
@@ -19,12 +21,23 @@ enum RecitationEngine {
 class AppState extends ChangeNotifier {
   final QuranRepository repository;
   final WhisperQuranService whisperService;
+  final AppUpdateService updateService;
 
   bool isInitialized = false;
   bool whisperModelReady = false;
   bool isDownloadingWhisper = false;
   double whisperDownloadProgress = 0.0;
   String? whisperError;
+
+  // In-App Update state
+  String currentAppVersion = '1.0.1+2';
+  AppUpdateInfo? availableUpdate;
+  bool isCheckingUpdate = false;
+  bool isDownloadingUpdate = false;
+  double updateDownloadProgress = 0.0;
+  String? updateError;
+  String? updateStatusMessage;
+  String? dismissedUpdateTag;
 
   // Reading / Wird state (defaults match reference screenshots: Al-Baqarah, Ayah 1, Page 2)
   int lastSurahId = 2;
@@ -60,7 +73,9 @@ class AppState extends ChangeNotifier {
   AppState({
     required this.repository,
     WhisperQuranService? whisperService,
-  }) : whisperService = whisperService ?? WhisperQuranService();
+    AppUpdateService? updateService,
+  })  : whisperService = whisperService ?? WhisperQuranService(),
+        updateService = updateService ?? AppUpdateService();
 
   double get accuracyPercent {
     if (totalAttemptedWords == 0) return 100.0;
@@ -188,8 +203,12 @@ class AppState extends ChangeNotifier {
       ];
     }
 
+    dismissedUpdateTag = prefs.getString('dismissedUpdateTag');
+
     if (!skipAssetLoad) {
       whisperModelReady = await whisperService.isModelDownloaded();
+      currentAppVersion = await updateService.getCurrentVersionLabel();
+      unawaited(checkForUpdates(silent: true));
     }
     isInitialized = true;
     notifyListeners();
@@ -460,5 +479,68 @@ class AppState extends ChangeNotifier {
       'mistakes',
       jsonEncode(mistakes.map((m) => m.toJson()).toList()),
     );
+  }
+
+  Future<void> checkForUpdates({bool silent = false}) async {
+    if (isCheckingUpdate) return;
+    isCheckingUpdate = true;
+    updateError = null;
+    if (!silent) {
+      updateStatusMessage = null;
+    }
+    notifyListeners();
+
+    try {
+      final info = await updateService.checkForUpdate(
+        overrideCurrentVersion: currentAppVersion,
+      );
+      availableUpdate = info;
+      if (info == null && !silent) {
+        updateStatusMessage = 'أنت تستخدم أحدث إصدار من التطبيق.';
+      } else if (info != null && !silent) {
+        updateStatusMessage = 'يتوفر إصدار جديد: ${info.displayVersion}';
+      }
+    } catch (e) {
+      if (!silent) {
+        updateError = 'تعذّر التحقق من التحديثات: $e';
+      }
+    } finally {
+      isCheckingUpdate = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> downloadAndInstallUpdate() async {
+    final update = availableUpdate;
+    if (update == null || isDownloadingUpdate) return;
+
+    isDownloadingUpdate = true;
+    updateDownloadProgress = 0.0;
+    updateError = null;
+    notifyListeners();
+
+    try {
+      await updateService.downloadAndInstallUpdate(
+        update,
+        onProgress: (p) {
+          updateDownloadProgress = p;
+          notifyListeners();
+        },
+      );
+    } catch (e) {
+      updateError = 'فشل تحميل أو تثبيت التحديث: $e';
+    } finally {
+      isDownloadingUpdate = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> dismissUpdate() async {
+    final update = availableUpdate;
+    if (update == null) return;
+    dismissedUpdateTag = update.tagName;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('dismissedUpdateTag', update.tagName);
   }
 }

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
+import 'package:quran_ai/data/services/app_update_service.dart';
 import 'package:quran_ai/data/services/mutashabihat_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/main.dart';
@@ -273,6 +274,40 @@ void main() {
       expect(reciters.any((r) => r.id == 'sudais'), isFalse);
       expect(reciters.where((r) => r.riwayah == QuranRiwayah.hafs).isNotEmpty, isTrue);
       expect(reciters.where((r) => r.riwayah == QuranRiwayah.warsh).length, greaterThanOrEqualTo(3));
+    });
+
+    test('AppUpdateService compares versions and parses GitHub release JSON', () {
+      expect(
+        AppUpdateService.isNewerVersion(latestRaw: 'v1.0.2', currentRaw: '1.0.1+2'),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.isNewerVersion(latestRaw: 'v1.0.1+3', currentRaw: '1.0.1+2'),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.isNewerVersion(latestRaw: 'v1.0.1+2', currentRaw: '1.0.1+2'),
+        isFalse,
+      );
+
+      final parsed = AppUpdateService.parseReleaseJson(
+        {
+          'tag_name': 'v1.0.2+3',
+          'body': 'تحسينات جديدة',
+          'assets': [
+            {
+              'name': 'quran-ai-release.apk',
+              'browser_download_url': 'https://example.com/quran-ai.apk',
+              'size': 25 * 1024 * 1024,
+            }
+          ],
+        },
+        currentVersionRaw: '1.0.1+2',
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.displayVersion, '1.0.2+3');
+      expect(parsed.downloadUrl, 'https://example.com/quran-ai.apk');
+      expect(parsed.formattedSize, '25.0 MB');
     });
   });
 }
