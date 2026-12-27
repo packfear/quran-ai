@@ -332,5 +332,21 @@ void main() {
       expect(String.fromCharCodes(wav.sublist(8, 12)), 'WAVE');
       expect(String.fromCharCodes(wav.sublist(36, 40)), 'data');
     });
+
+    test('Surah.cleanSurahName normalizes Uthmani sukun across all 114 surahs', () {
+      final raw = File('assets/data/quran_uthmani.json').readAsStringSync();
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final surahs = (decoded['surahs'] as List<dynamic>)
+          .map((e) => Surah.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      expect(surahs.length, 114);
+      for (final s in surahs) {
+        expect(s.name.contains('\u06e1'), isFalse);
+        expect(s.name.contains('\u0671'), isFalse);
+      }
+      expect(surahs[2].name, 'سُورَةُ آلِ عِمْرَانَ');
+      expect(surahs[5].name, 'سُورَةُ الأَنْعَامِ');
+    });
   });
 }

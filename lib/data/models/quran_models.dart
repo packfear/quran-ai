@@ -44,13 +44,21 @@ class Surah {
   bool get isMeccan => revelationType.toLowerCase() == 'meccan';
   String get typeArabic => isMeccan ? 'مكية' : 'مدنية';
 
+  static String cleanSurahName(String raw) {
+    return raw
+        .replaceAll('\u06e1', '\u0652') // Uthmani sukun -> standard sukun
+        .replaceAll('\u0671', 'ا') // Alef Wasla -> Alef
+        .replaceAll('ا\u0653', 'آ') // Alef + Maddah -> Alef Madda
+        .replaceAll('\u0670', ''); // Superscript Alef
+  }
+
   factory Surah.fromJson(Map<String, dynamic> json) {
     final rawAyahs = (json['ayahs'] as List<dynamic>)
         .map((e) => Ayah.fromJson(e as Map<String, dynamic>))
         .toList();
     return Surah(
       id: json['id'] as int,
-      name: json['name'] as String,
+      name: cleanSurahName(json['name'] as String),
       englishName: json['en'] as String,
       revelationType: json['type'] as String,
       startPage: json['page'] as int,
