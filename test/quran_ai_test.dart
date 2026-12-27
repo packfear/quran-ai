@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
@@ -308,6 +309,17 @@ void main() {
       expect(parsed!.displayVersion, '1.0.2+3');
       expect(parsed.downloadUrl, 'https://example.com/quran-ai.apk');
       expect(parsed.formattedSize, '25.0 MB');
+    });
+
+    test('WhisperQuranService builds valid WAV headers and computes RMS', () {
+      final silence = Uint8List(320); // 160 PCM16 samples of 0
+      expect(WhisperQuranService.computePcm16Rms(silence), 0.0);
+
+      final wav = WhisperQuranService.buildWavBytes(silence);
+      expect(wav.length, 44 + 320);
+      expect(String.fromCharCodes(wav.sublist(0, 4)), 'RIFF');
+      expect(String.fromCharCodes(wav.sublist(8, 12)), 'WAVE');
+      expect(String.fromCharCodes(wav.sublist(36, 40)), 'data');
     });
   });
 }

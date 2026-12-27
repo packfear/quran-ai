@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 import 'package:record/record.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:speech_to_text/speech_to_text.dart';
-import 'package:whisper_ggml/whisper_ggml.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
@@ -49,7 +48,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   // Speech & Recording
   final SpeechToText _speech = SpeechToText();
   final AudioRecorder _recorder = AudioRecorder();
-  WhisperLiveSession? _whisperSession;
+  TarteelChunkSession? _whisperSession;
   StreamSubscription? _whisperPartialsSub;
   bool _speechAvailable = false;
   bool _isListening = false;
@@ -58,7 +57,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _repeatMode = false;
 
   int _sessionStartAyahIndex = 0;
-  int _whisperConsumedWordCount = 0;
   int _completedCorrect = 0;
   int _completedWrong = 0;
   int _completedMissed = 0;
@@ -179,17 +177,68 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   void _scrollToActiveAyah() {
-    Future.delayed(const Duration(milliseconds: 100), () {
+    Future.delayed(const Duration(milliseconds: 90), () {
       if (!mounted) return;
+      final state = context.read<AppState>();
+      if (state.mushafDisplayMode == MushafDisplayMode.cards) {
+        if (_cardsScrollController.isAttached &&
+            _activeSurah.ayahs.isNotEmpty) {
+          _cardsScrollController.scrollTo(
+            index: _activeAyahIndex.clamp(0, _activeSurah.ayahs.length - 1),
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+            alignment: 0.15,
+          );
+        }
+        return;
+      }
+
       final ctx = _activeAyahKey.currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(
           ctx,
-          duration: const Duration(milliseconds: 350),
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
           alignment: 0.2,
         );
       }
     });
+  }
+
+  String _appendChunkAvoidingOverlap(String existing, String chunk) {
+    final cleanChunk = chunk.trim();
+    if (cleanChunk.isEmpty) return existing;
+    final cleanExisting = existing.trim();
+    if (cleanExisting.isEmpty) return cleanChunk;
+
+    final existingWords = cleanExisting.split(RegExp(r'\s+'));
+    final chunkWords = cleanChunk.split(RegExp(r'\s+'));
+    final maxOverlap =
+        existingWords.length < 3 ? existingWords.length : 3;
+    var overlap = 0;
+
+    for (var k = maxOverlap; k >= 1; k--) {
+      if (chunkWords.length < k) continue;
+      var matches = true;
+      for (var i = 0; i < k; i++) {
+        final a = ArabicNormalizer.normalizeSpoken(
+          existingWords[existingWords.length - k + i],
+        );
+        final b = ArabicNormalizer.normalizeSpoken(chunkWords[i]);
+        if (a != b || a.isEmpty) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        overlap = k;
+        break;
+      }
+    }
+
+    final remaining = chunkWords.sublist(overlap);
+    if (remaining.isEmpty) return cleanExisting;
+    return '$cleanExisting ${remaining.join(' ')}';
   }
 
   Future<bool> _initSpeech() async {
@@ -277,7 +326,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
     setState(() {
       _isListening = true;
       _sessionStartAyahIndex = _activeAyahIndex;
-      _whisperConsumedWordCount = 0;
       _completedCorrect = 0;
       _completedWrong = 0;
       _completedMissed = 0;
@@ -294,6 +342,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ? 'محرك ترتيل • جاري الاستماع...'
           : 'المحرك المحلي • جاري الاستماع...';
     });
+
+    _scrollToActiveAyah();
 
     if (isTarteel) {
       try {
@@ -314,31 +364,45 @@ class _ReaderScreenState extends State<ReaderScreen> {
             numChannels: 1,
           ),
         );
-        final prompt = _cleanAyahText(
-          _activeSurah.id,
-          _activeSurah.ayahs[_activeAyahIndex],
-        );
-        final session = await state.whisperService.startLiveSession(
+        final session = await state.whisperService.startChunkedSession(
           pcm16Stream: pcmStream,
-          initialPrompt: prompt,
+          promptProvider: () {
+            final curIdx =
+                _activeAyahIndex.clamp(0, _activeSurah.ayahs.length - 1);
+            final nextIdx =
+                (curIdx + 1).clamp(0, _activeSurah.ayahs.length - 1);
+            final curText = _cleanAyahText(
+              _activeSurah.id,
+              _activeSurah.ayahs[curIdx],
+            );
+            if (nextIdx > curIdx) {
+              final nextText = _cleanAyahText(
+                _activeSurah.id,
+                _activeSurah.ayahs[nextIdx],
+              );
+              return '$curText $nextText';
+            }
+            return curText;
+          },
         );
         _whisperSession = session;
         _whisperPartialsSub?.cancel();
-        _whisperPartialsSub = session.partials.listen((partial) {
-          if (!mounted || !_isListening) return;
-          final txt = partial.trim();
-          if (txt.isEmpty) return;
-          final unconsumed = WhisperQuranService.sliceUnconsumedWords(
-            txt,
-            _whisperConsumedWordCount,
-          );
-          setState(() {
-            _committedTranscript = unconsumed.isNotEmpty ? unconsumed : txt;
-          });
-          if (unconsumed.isNotEmpty) {
-            _evaluateContinuousSession(unconsumed, persistResult: false);
-          }
-        });
+        _whisperPartialsSub = session.chunks.listen(
+          (chunkText) {
+            if (!mounted || !_isListening) return;
+            final merged =
+                _appendChunkAvoidingOverlap(_committedTranscript, chunkText);
+            if (merged.isEmpty) return;
+            setState(() {
+              _committedTranscript = merged;
+            });
+            _evaluateContinuousSession(merged, persistResult: false);
+          },
+          onError: (Object e) {
+            if (!mounted) return;
+            setState(() => _aiSourceStatus = 'تنبيه محرك ترتيل: $e');
+          },
+        );
       } catch (e) {
         if (mounted) {
           setState(() {
@@ -417,23 +481,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (_usingTarteelWhisper) {
       try {
         await _recorder.stop();
+        await _whisperSession?.stop();
         await _whisperPartialsSub?.cancel();
-        final finalResult = await _whisperSession?.stop();
         _whisperSession = null;
-        final finalText = (finalResult ?? _committedTranscript).trim();
-        final unconsumed = WhisperQuranService.sliceUnconsumedWords(
-          finalText,
-          _whisperConsumedWordCount,
-        );
+        final finalText = _committedTranscript.trim();
         if (!mounted) return;
         setState(() {
-          _committedTranscript = unconsumed.isNotEmpty ? unconsumed : finalText;
-          _aiSourceStatus = finalText.isNotEmpty
+          _aiSourceStatus = finalText.isNotEmpty || _sessionTouchedAyahKeys.isNotEmpty
               ? 'محرك ترتيل • تم التحقق'
               : 'لم يتم التقاط صوت واضح، حاول مجدداً';
         });
-        if (unconsumed.isNotEmpty || _sessionTouchedAyahKeys.isNotEmpty) {
-          await _evaluateContinuousSession(unconsumed, persistResult: true);
+        if (finalText.isNotEmpty || _sessionTouchedAyahKeys.isNotEmpty) {
+          await _evaluateContinuousSession(finalText, persistResult: true);
         }
       } catch (e) {
         if (mounted) {
@@ -520,9 +579,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       // Monotonic advance: never jump backwards!
       if (multi.activeAyahIndex > _sessionStartAyahIndex) {
         _sessionStartAyahIndex = multi.activeAyahIndex;
-        if (_usingTarteelWhisper) {
-          _whisperConsumedWordCount += multi.consumedWordsBeforeActive;
-        } else if (multi.consumedWordsBeforeActive > 0) {
+        if (multi.consumedWordsBeforeActive > 0) {
           final committedWords = ArabicNormalizer.splitWords(
             ArabicNormalizer.normalizeSpoken(_committedTranscript),
           );
@@ -575,10 +632,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _continuousScrollController.scrollTo(
           index: (_currentPageNumber - 1).clamp(0, 603),
           duration: const Duration(milliseconds: 300),
+          alignment: 0.05,
         );
-      } else {
-        _scrollToActiveAyah();
       }
+      _scrollToActiveAyah();
     }
 
     if (persistResult) {
@@ -1167,7 +1224,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
         );
       };
 
-    final spans = <InlineSpan>[];
+    final spans = <InlineSpan>[
+      if (isActive)
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: SizedBox(key: _activeAyahKey, width: 0, height: 1),
+        ),
+    ];
     int? nextWordIndex;
     if (isActive && (_isListening || alignment != null)) {
       if (alignment == null) {
