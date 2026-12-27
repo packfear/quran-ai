@@ -313,6 +313,27 @@ class AppState extends ChangeNotifier {
     lastAyahNumber = ayahNumber;
     lastPage = page;
 
+    final goalsChanged = _applyGoalProgress(
+      surahId: surahId,
+      ayahNumber: ayahNumber,
+    );
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('lastSurahId', surahId);
+    await prefs.setInt('lastAyahNumber', ayahNumber);
+    await prefs.setInt('lastPage', page);
+    if (goalsChanged) {
+      await _persistSmartGoals();
+    }
+  }
+
+  /// Saves the stopped-at ayah to the 5-item [recentReads] history (called on exit).
+  Future<void> commitRecentRead({
+    required int surahId,
+    required int ayahNumber,
+    required int page,
+  }) async {
     final surahName =
         repository.getSurah(surahId)?.name ?? 'سورة $surahId';
     recentReads.removeWhere(
@@ -332,23 +353,13 @@ class AppState extends ChangeNotifier {
       recentReads = recentReads.sublist(0, 5);
     }
 
-    final goalsChanged = _applyGoalProgress(
-      surahId: surahId,
-      ayahNumber: ayahNumber,
-    );
-    notifyListeners();
+    Future.microtask(notifyListeners);
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('lastSurahId', surahId);
-    await prefs.setInt('lastAyahNumber', ayahNumber);
-    await prefs.setInt('lastPage', page);
     await prefs.setString(
       'recentReads',
       jsonEncode(recentReads.map((e) => e.toJson()).toList()),
     );
-    if (goalsChanged) {
-      await _persistSmartGoals();
-    }
   }
 
   Future<void> recordRecitationSession({

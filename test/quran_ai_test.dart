@@ -239,14 +239,18 @@ void main() {
       await appState.deleteSmartGoal(addedId);
       expect(appState.smartGoals.length, initialGoals);
 
-      // Test recentReads keeps last 5 unique ayahs, newest first
+      // Test recentReads updates only on commitRecentRead (on exit), not during updateLastRead
+      final beforeCount = appState.recentReads.length;
+      await appState.updateLastRead(surahId: 2, ayahNumber: 1, page: 2);
+      expect(appState.recentReads.length, beforeCount);
+
       for (var i = 1; i <= 6; i++) {
-        await appState.updateLastRead(surahId: 2, ayahNumber: i, page: 2);
+        await appState.commitRecentRead(surahId: 2, ayahNumber: i, page: 2);
       }
       expect(appState.recentReads.length, 5);
       expect(appState.recentReads.first.ayahNumber, 6);
       expect(appState.recentReads.last.ayahNumber, 2);
-      await appState.updateLastRead(surahId: 2, ayahNumber: 3, page: 2);
+      await appState.commitRecentRead(surahId: 2, ayahNumber: 3, page: 2);
       expect(appState.recentReads.length, 5);
       expect(appState.recentReads.first.ayahNumber, 3);
 

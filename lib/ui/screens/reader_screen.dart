@@ -97,6 +97,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
     return text;
   }
 
+  AppState? _appState;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _appState ??= context.read<AppState>();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -292,6 +300,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   @override
   void dispose() {
+    if (_activeSurah.ayahs.isNotEmpty) {
+      final idx = _activeAyahIndex.clamp(0, _activeSurah.ayahs.length - 1);
+      final stoppedAyah = _activeSurah.ayahs[idx];
+      _appState?.commitRecentRead(
+        surahId: _activeSurah.id,
+        ayahNumber: stoppedAyah.numberInSurah,
+        page: stoppedAyah.page,
+      );
+    }
     _scrollSaveTimer?.cancel();
     _continuousPositionsListener.itemPositions
         .removeListener(_onContinuousScrollPositionsChanged);
