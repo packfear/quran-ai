@@ -358,7 +358,7 @@ class SettingsScreen extends StatelessWidget {
                             state.availableUpdate != null
                                 ? 'تحديث جديد متاح: v${state.availableUpdate!.displayVersion}${state.availableUpdate!.formattedSize.isNotEmpty ? ' (${state.availableUpdate!.formattedSize})' : ''}'
                                 : (state.updateStatusMessage ??
-                                    'تحقق من توفر إصدار أحدث عبر GitHub Releases'),
+                                    'تحقق من توفر إصدار أحدث عبر Google Drive'),
                             style: TextStyle(
                               fontSize: 12,
                               color: state.availableUpdate != null

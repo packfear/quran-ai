@@ -34,8 +34,14 @@ class AppUpdateInfo {
 }
 
 class AppUpdateService {
-  static const String latestReleaseApiUrl =
-      'https://api.github.com/repos/packfear/quran-ai/releases/latest';
+  static const String driveFolderId = '1MPIr4BP2V2eN1uSl1So8_T2RniMslHHI';
+  static const String driveManifestFileId = '1NAH-nD48Xdo3h153numyF0o8iDryurWJ';
+  static const String driveApkFileId = '1deodAUX85VzeEtlwEItaZyp1zhJMum82';
+
+  static const String driveManifestUrl =
+      'https://drive.google.com/uc?export=download&id=$driveManifestFileId';
+  static const String defaultDriveApkUrl =
+      'https://drive.usercontent.google.com/download?id=$driveApkFileId&export=download&confirm=t';
 
   final http.Client _client;
 
@@ -49,11 +55,11 @@ class AppUpdateService {
       }
       return info.version;
     } catch (_) {
-      return '1.0.1+2';
+      return '1.0.4+5';
     }
   }
 
-  /// Parses tags like "v1.0.2+3", "1.0.2", "v1.2.0" into (major, minor, patch, build).
+  /// Parses tags like "v1.0.4+5", "1.0.4+5", "v1.2.0" into (major, minor, patch, build).
   static ({int major, int minor, int patch, int build}) parseVersion(
       String raw) {
     final cleaned = raw.trim().replaceFirst(RegExp(r'^[vV]'), '');
@@ -81,102 +87,70 @@ class AppUpdateService {
     return latest.build > current.build;
   }
 
-  static AppUpdateInfo? parseReleaseJson(
+  /// Parses Google Drive `update.json` manifest:
+  /// {
+  ///   "version": "1.0.4",
+  ///   "buildNumber": 5,
+  ///   "tagName": "v1.0.4+5",
+  ///   "apkUrl": "https://drive.usercontent.google.com/download?id=...&export=download&confirm=t",
+  ///   "releaseNotes": "...",
+  ///   "sizeBytes": 126645796
+  /// }
+  static AppUpdateInfo? parseDriveManifestJson(
     Map<String, dynamic> json, {
     required String currentVersionRaw,
   }) {
-    final tagName = (json['tag_name'] as String?)?.trim() ?? '';
-    if (tagName.isEmpty) return null;
+    final version = (json['version'] as String?)?.trim() ?? '';
+    final buildNumber = (json['buildNumber'] as num?)?.toInt() ?? 0;
+    final tagName = ((json['tagName'] as String?)?.trim() ?? '').isNotEmpty
+        ? (json['tagName'] as String).trim()
+        : (buildNumber > 0 ? 'v$version+$buildNumber' : 'v$version');
 
-    if (!isNewerVersion(latestRaw: tagName, currentRaw: currentVersionRaw)) {
+    if (version.isEmpty && tagName == 'v') return null;
+
+    final latestRaw = buildNumber > 0 && !tagName.contains('+')
+        ? '$tagName+$buildNumber'
+        : tagName;
+    if (!isNewerVersion(latestRaw: latestRaw, currentRaw: currentVersionRaw)) {
       return null;
     }
 
-    final assets = (json['assets'] as List<dynamic>?) ?? const [];
-    Map<String, dynamic>? apkAsset;
-    for (final item in assets) {
-      final map = item as Map<String, dynamic>;
-      final name = (map['name'] as String?)?.toLowerCase() ?? '';
-      if (name.endsWith('.apk')) {
-        apkAsset = map;
-        break;
-      }
-    }
-    if (apkAsset == null) return null;
+    final parsed = parseVersion(latestRaw);
+    final apkUrl = ((json['apkUrl'] as String?)?.trim() ?? '').isNotEmpty
+        ? (json['apkUrl'] as String).trim()
+        : defaultDriveApkUrl;
 
-    final downloadUrl = apkAsset['browser_download_url'] as String? ?? '';
-    if (downloadUrl.isEmpty) return null;
-
-    final parsed = parseVersion(tagName);
     return AppUpdateInfo(
       tagName: tagName,
       latestVersion: '${parsed.major}.${parsed.minor}.${parsed.patch}',
       latestBuildNumber: parsed.build,
-      downloadUrl: downloadUrl,
-      releaseNotes: ((json['body'] as String?) ?? '').trim(),
-      assetSizeBytes: (apkAsset['size'] as num?)?.toInt() ?? 0,
+      downloadUrl: apkUrl,
+      releaseNotes: ((json['releaseNotes'] as String?) ?? '').trim(),
+      assetSizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
     );
-  }
-
-  static AppUpdateInfo? parseRedirectReleaseTag(
-    String tagName, {
-    required String currentVersionRaw,
-  }) {
-    final cleanedTag = tagName.trim();
-    if (cleanedTag.isEmpty) return null;
-    if (!isNewerVersion(latestRaw: cleanedTag, currentRaw: currentVersionRaw)) {
-      return null;
-    }
-    final parsed = parseVersion(cleanedTag);
-    final encodedTag = Uri.encodeComponent(cleanedTag);
-    return AppUpdateInfo(
-      tagName: cleanedTag,
-      latestVersion: '${parsed.major}.${parsed.minor}.${parsed.patch}',
-      latestBuildNumber: parsed.build,
-      downloadUrl:
-          'https://github.com/packfear/quran-ai/releases/download/$encodedTag/quran-ai-release.apk',
-      releaseNotes: '',
-      assetSizeBytes: 0,
-    );
-  }
-
-  Future<AppUpdateInfo?> _checkViaRedirectFallback(
-      String currentVersion) async {
-    final request = http.Request(
-      'GET',
-      Uri.parse('https://github.com/packfear/quran-ai/releases/latest'),
-    )..followRedirects = false;
-    final streamed =
-        await _client.send(request).timeout(const Duration(seconds: 12));
-    final location = streamed.headers['location'] ?? '';
-    await streamed.stream.drain<void>();
-
-    final match = RegExp(r'/releases/tag/([^/?#]+)').firstMatch(location);
-    if (match == null) return null;
-    final tag = Uri.decodeComponent(match.group(1)!);
-    return parseRedirectReleaseTag(tag, currentVersionRaw: currentVersion);
   }
 
   Future<AppUpdateInfo?> checkForUpdate({String? overrideCurrentVersion}) async {
     final currentVersion =
         overrideCurrentVersion ?? await getCurrentVersionLabel();
-    final response = await _client.get(
-      Uri.parse(latestReleaseApiUrl),
-      headers: const {'Accept': 'application/vnd.github+json'},
-    ).timeout(const Duration(seconds: 12));
+    final response = await _client
+        .get(Uri.parse(driveManifestUrl))
+        .timeout(const Duration(seconds: 15));
 
     if (response.statusCode == 404) {
       return null;
-    }
-    if (response.statusCode == 403 || response.statusCode == 429) {
-      return _checkViaRedirectFallback(currentVersion);
     }
     if (response.statusCode != 200) {
       throw Exception('فشل التحقق من التحديثات (${response.statusCode})');
     }
 
-    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-    return parseReleaseJson(decoded, currentVersionRaw: currentVersion);
+    final body = utf8.decode(response.bodyBytes).trim();
+    if (body.isEmpty || body.startsWith('<')) {
+      throw Exception('تعذّر قراءة ملف التحديث من Google Drive');
+    }
+
+    final decoded = jsonDecode(body) as Map<String, dynamic>;
+    return parseDriveManifestJson(decoded, currentVersionRaw: currentVersion);
   }
 
   Future<void> downloadAndInstallUpdate(
@@ -196,6 +170,14 @@ class AppUpdateService {
 
     if (streamed.statusCode != 200) {
       throw Exception('فشل تحميل التحديث (${streamed.statusCode})');
+    }
+
+    final contentType = streamed.headers['content-type'] ?? '';
+    if (contentType.contains('text/html')) {
+      await streamed.stream.drain<void>();
+      throw Exception(
+        'تعذّر التحميل المباشر من Google Drive (تأكد من أن الملف مشارك للعامة).',
+      );
     }
 
     final totalBytes = streamed.contentLength ?? info.assetSizeBytes;

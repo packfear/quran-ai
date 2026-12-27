@@ -277,49 +277,38 @@ void main() {
       expect(reciters.where((r) => r.riwayah == QuranRiwayah.warsh).length, greaterThanOrEqualTo(3));
     });
 
-    test('AppUpdateService compares versions and parses GitHub release JSON', () {
+    test('AppUpdateService compares versions and parses Google Drive manifest JSON', () {
       expect(
-        AppUpdateService.isNewerVersion(latestRaw: 'v1.0.2', currentRaw: '1.0.1+2'),
+        AppUpdateService.isNewerVersion(latestRaw: 'v1.0.4+5', currentRaw: '1.0.3+4'),
         isTrue,
       );
       expect(
-        AppUpdateService.isNewerVersion(latestRaw: 'v1.0.1+3', currentRaw: '1.0.1+2'),
+        AppUpdateService.isNewerVersion(latestRaw: 'v1.0.4+6', currentRaw: '1.0.4+5'),
         isTrue,
       );
       expect(
-        AppUpdateService.isNewerVersion(latestRaw: 'v1.0.1+2', currentRaw: '1.0.1+2'),
+        AppUpdateService.isNewerVersion(latestRaw: 'v1.0.4+5', currentRaw: '1.0.4+5'),
         isFalse,
       );
 
-      final parsed = AppUpdateService.parseReleaseJson(
+      final parsed = AppUpdateService.parseDriveManifestJson(
         {
-          'tag_name': 'v1.0.2+3',
-          'body': 'تحسينات جديدة',
-          'assets': [
-            {
-              'name': 'quran-ai-release.apk',
-              'browser_download_url': 'https://example.com/quran-ai.apk',
-              'size': 25 * 1024 * 1024,
-            }
-          ],
+          'version': '1.0.5',
+          'buildNumber': 6,
+          'tagName': 'v1.0.5+6',
+          'apkUrl': 'https://drive.usercontent.google.com/download?id=abc&export=download&confirm=t',
+          'releaseNotes': 'تحسينات جديدة',
+          'sizeBytes': 25 * 1024 * 1024,
         },
-        currentVersionRaw: '1.0.1+2',
+        currentVersionRaw: '1.0.4+5',
       );
       expect(parsed, isNotNull);
-      expect(parsed!.displayVersion, '1.0.2+3');
-      expect(parsed.downloadUrl, 'https://example.com/quran-ai.apk');
-      expect(parsed.formattedSize, '25.0 MB');
-
-      final redirectParsed = AppUpdateService.parseRedirectReleaseTag(
-        'v1.0.3+4',
-        currentVersionRaw: '1.0.1+2',
-      );
-      expect(redirectParsed, isNotNull);
-      expect(redirectParsed!.displayVersion, '1.0.3+4');
+      expect(parsed!.displayVersion, '1.0.5+6');
       expect(
-        redirectParsed.downloadUrl,
-        'https://github.com/packfear/quran-ai/releases/download/v1.0.3%2B4/quran-ai-release.apk',
+        parsed.downloadUrl,
+        'https://drive.usercontent.google.com/download?id=abc&export=download&confirm=t',
       );
+      expect(parsed.formattedSize, '25.0 MB');
     });
 
     test('WhisperQuranService builds valid WAV headers and computes RMS', () {
