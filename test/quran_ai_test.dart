@@ -242,6 +242,12 @@ void main() {
       await appState.setMushafDisplayMode(MushafDisplayMode.cards);
 
       expect(appState.recitationEngine, RecitationEngine.tarteelWhisper);
+      await appState.setRecitationEngine(RecitationEngine.groqWhisper);
+      expect(appState.recitationEngine, RecitationEngine.groqWhisper);
+      await appState.setGroqApiKey('  gsk_test_123  ');
+      expect(appState.groqApiKey, 'gsk_test_123');
+      expect(TarteelModelVariant.tiny.sizeLabel, '42 MB');
+      expect(TarteelModelVariant.base.sizeLabel, '81 MB');
       await appState.setRecitationEngine(RecitationEngine.localSpeech);
       expect(appState.recitationEngine, RecitationEngine.localSpeech);
 

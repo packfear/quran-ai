@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
+import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -89,12 +90,26 @@ class SettingsScreen extends StatelessWidget {
               children: [
                 RadioListTile<RecitationEngine>(
                   contentPadding: EdgeInsets.zero,
+                  value: RecitationEngine.groqWhisper,
+                  groupValue: state.recitationEngine,
+                  activeColor: AppColors.mint,
+                  title: const Text('Groq Whisper (أونلاين فائق السرعة)'),
+                  subtitle: const Text(
+                    'نموذج whisper-large-v3-turbo المجاني عبر الإنترنت بدقة وسرعة عالية جداً.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) state.setRecitationEngine(v);
+                  },
+                ),
+                RadioListTile<RecitationEngine>(
+                  contentPadding: EdgeInsets.zero,
                   value: RecitationEngine.tarteelWhisper,
                   groupValue: state.recitationEngine,
                   activeColor: AppColors.mint,
-                  title: const Text('محرك ترتيل (whisper-base-ar-quran)'),
+                  title: Text(state.tarteelModelVariant.title),
                   subtitle: const Text(
-                    'نموذج قرآني متخصص يعمل على الجهاز دون إنترنت بدقة عالية.',
+                    'نموذج قرآني متخصص يعمل على الجهاز دون إنترنت.',
                     style: TextStyle(fontSize: 12),
                   ),
                   onChanged: (v) {
@@ -120,6 +135,13 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
+          // Groq API Key Card
+          _GroqApiKeyCard(
+            initialKey: state.groqApiKey,
+            onSave: (key) => state.setGroqApiKey(key),
+          ),
+          const SizedBox(height: 16),
+
           // Tarteel Whisper Model Download Card
           Container(
             padding: const EdgeInsets.all(16),
@@ -137,6 +159,56 @@ class SettingsScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Center(
+                          child: Text('ترتيل الخفيف (42 MB)'),
+                        ),
+                        selected: state.tarteelModelVariant ==
+                            TarteelModelVariant.tiny,
+                        selectedColor: AppColors.mint,
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: state.tarteelModelVariant ==
+                                  TarteelModelVariant.tiny
+                              ? AppColors.background
+                              : AppColors.textPrimary,
+                        ),
+                        onSelected: state.isDownloadingWhisper
+                            ? null
+                            : (_) => state.setTarteelModelVariant(
+                                TarteelModelVariant.tiny),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Center(
+                          child: Text('ترتيل الأساسي (81 MB)'),
+                        ),
+                        selected: state.tarteelModelVariant ==
+                            TarteelModelVariant.base,
+                        selectedColor: AppColors.mint,
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: state.tarteelModelVariant ==
+                                  TarteelModelVariant.base
+                              ? AppColors.background
+                              : AppColors.textPrimary,
+                        ),
+                        onSelected: state.isDownloadingWhisper
+                            ? null
+                            : (_) => state.setTarteelModelVariant(
+                                TarteelModelVariant.base),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
                     Icon(
                       state.whisperModelReady
                           ? Icons.check_circle_rounded
@@ -150,9 +222,9 @@ class SettingsScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'ملف محرك ترتيل (81 MB)',
-                            style: TextStyle(
+                          Text(
+                            '${state.tarteelModelVariant.title} (${state.tarteelModelVariant.sizeLabel})',
+                            style: const TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 14,
                             ),
@@ -160,7 +232,10 @@ class SettingsScreen extends StatelessWidget {
                           Text(
                             state.whisperModelReady
                                 ? 'مثبّت على الهاتف ويعمل 100% دون إنترنت'
-                                : 'حمّله مرة واحدة لتشغيل محرك ترتيل',
+                                : state.tarteelModelVariant ==
+                                        TarteelModelVariant.tiny
+                                    ? 'أسرع بـ 3× على الهاتف — حمّله مرة واحدة'
+                                    : 'حمّله مرة واحدة لتشغيل محرك ترتيل',
                             style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
@@ -212,7 +287,9 @@ class SettingsScreen extends StatelessWidget {
                           ? null
                           : state.downloadWhisperModel,
                       icon: const Icon(Icons.download_rounded, size: 18),
-                      label: const Text('تحميل محرك ترتيل الآن (81 MB)'),
+                      label: Text(
+                        'تحميل النموذج الآن (${state.tarteelModelVariant.sizeLabel})',
+                      ),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.mint,
                         foregroundColor: AppColors.background,
@@ -458,6 +535,136 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GroqApiKeyCard extends StatefulWidget {
+  final String initialKey;
+  final Future<void> Function(String key) onSave;
+
+  const _GroqApiKeyCard({
+    required this.initialKey,
+    required this.onSave,
+  });
+
+  @override
+  State<_GroqApiKeyCard> createState() => _GroqApiKeyCardState();
+}
+
+class _GroqApiKeyCardState extends State<_GroqApiKeyCard> {
+  late final TextEditingController _controller;
+  bool _obscure = true;
+  bool _saved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialKey);
+  }
+
+  @override
+  void didUpdateWidget(covariant _GroqApiKeyCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialKey != widget.initialKey &&
+        _controller.text != widget.initialKey) {
+      _controller.text = widget.initialKey;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasKey = widget.initialKey.trim().isNotEmpty;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: hasKey
+              ? AppColors.mint.withValues(alpha: 0.45)
+              : AppColors.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                hasKey ? Icons.bolt_rounded : Icons.vpn_key_outlined,
+                color: hasKey ? AppColors.mint : AppColors.gold,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'مفتاح Groq المجاني (whisper-large-v3-turbo)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    Text(
+                      hasKey
+                          ? 'مفعّل — يمكنك الحصول على مفتاح مجاني من console.groq.com'
+                          : 'أنشئ مفتاحاً مجانياً بدون بطاقة من console.groq.com',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            obscureText: _obscure,
+            textDirection: TextDirection.ltr,
+            decoration: InputDecoration(
+              hintText: 'gsk_...',
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => _obscure = !_obscure),
+                icon: Icon(
+                  _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await widget.onSave(_controller.text);
+                if (!mounted) return;
+                setState(() => _saved = true);
+                Future.delayed(const Duration(seconds: 2), () {
+                  if (mounted) setState(() => _saved = false);
+                });
+              },
+              icon: Icon(
+                _saved ? Icons.check_rounded : Icons.save_outlined,
+                size: 18,
+                color: AppColors.mint,
+              ),
+              label: Text(_saved ? 'تم حفظ المفتاح' : 'حفظ مفتاح Groq'),
             ),
           ),
         ],

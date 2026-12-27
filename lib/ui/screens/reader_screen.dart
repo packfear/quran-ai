@@ -10,6 +10,7 @@ import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/services/audio_player_service.dart';
+import 'package:quran_ai/data/services/groq_whisper_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
 
@@ -49,11 +50,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
   final SpeechToText _speech = SpeechToText();
   final AudioRecorder _recorder = AudioRecorder();
   TarteelChunkSession? _whisperSession;
+  GroqChunkSession? _groqSession;
   StreamSubscription? _whisperPartialsSub;
   bool _speechAvailable = false;
   bool _isListening = false;
   bool _usingLocalSpeech = false;
   bool _usingTarteelWhisper = false;
+  bool _usingGroqWhisper = false;
   bool _repeatMode = false;
 
   int _sessionStartAyahIndex = 0;
@@ -294,6 +297,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         .removeListener(_onContinuousScrollPositionsChanged);
     _whisperPartialsSub?.cancel();
     _whisperSession?.stop();
+    _groqSession?.stop();
     _pageController.dispose();
     _speech.stop();
     _recorder.dispose();
@@ -313,12 +317,22 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final state = context.read<AppState>();
     final isTarteel =
         state.recitationEngine == RecitationEngine.tarteelWhisper;
+    final isGroq = state.recitationEngine == RecitationEngine.groqWhisper;
 
     if (isTarteel && !state.whisperModelReady) {
       setState(() {
         _isListening = false;
         _aiSourceStatus =
-            'يرجى تحميل محرك ترتيل (81 MB) من الإعدادات أو التبديل للمحرك المحلي';
+            'يرجى تحميل نموذج ترتيل (${state.tarteelModelVariant.sizeLabel}) من الإعدادات أو التبديل لمحرك آخر';
+      });
+      return;
+    }
+
+    if (isGroq && state.groqApiKey.trim().isEmpty) {
+      setState(() {
+        _isListening = false;
+        _aiSourceStatus =
+            'يرجى إدخال مفتاح Groq API المجاني من الإعدادات أولاً';
       });
       return;
     }
@@ -337,15 +351,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _committedTranscript = '';
       _liveTurnTranscript = '';
       _usingTarteelWhisper = isTarteel;
-      _usingLocalSpeech = !isTarteel;
-      _aiSourceStatus = isTarteel
-          ? 'محرك ترتيل • جاري الاستماع...'
-          : 'المحرك المحلي • جاري الاستماع...';
+      _usingGroqWhisper = isGroq;
+      _usingLocalSpeech = !isTarteel && !isGroq;
+      _aiSourceStatus = isGroq
+          ? 'Groq Whisper • جاري الاستماع...'
+          : isTarteel
+              ? 'محرك ترتيل • جاري الاستماع...'
+              : 'المحرك المحلي • جاري الاستماع...';
     });
 
     _scrollToActiveAyah();
 
-    if (isTarteel) {
+    if (isTarteel || isGroq) {
       try {
         final hasPerm = await _recorder.hasPermission();
         if (!hasPerm) {
@@ -364,30 +381,46 @@ class _ReaderScreenState extends State<ReaderScreen> {
             numChannels: 1,
           ),
         );
-        final session = await state.whisperService.startChunkedSession(
-          pcm16Stream: pcmStream,
-          promptProvider: () {
-            final curIdx =
-                _activeAyahIndex.clamp(0, _activeSurah.ayahs.length - 1);
-            final nextIdx =
-                (curIdx + 1).clamp(0, _activeSurah.ayahs.length - 1);
-            final curText = _cleanAyahText(
+        String promptBuilder() {
+          final curIdx =
+              _activeAyahIndex.clamp(0, _activeSurah.ayahs.length - 1);
+          final nextIdx =
+              (curIdx + 1).clamp(0, _activeSurah.ayahs.length - 1);
+          final curText = _cleanAyahText(
+            _activeSurah.id,
+            _activeSurah.ayahs[curIdx],
+          );
+          if (nextIdx > curIdx) {
+            final nextText = _cleanAyahText(
               _activeSurah.id,
-              _activeSurah.ayahs[curIdx],
+              _activeSurah.ayahs[nextIdx],
             );
-            if (nextIdx > curIdx) {
-              final nextText = _cleanAyahText(
-                _activeSurah.id,
-                _activeSurah.ayahs[nextIdx],
-              );
-              return '$curText $nextText';
-            }
-            return curText;
-          },
-        );
-        _whisperSession = session;
+            return '$curText $nextText';
+          }
+          return curText;
+        }
+
+        final Stream<String> chunkStream;
+        if (isGroq) {
+          final session = await state.groqService.startChunkedSession(
+            apiKey: state.groqApiKey,
+            pcm16Stream: pcmStream,
+            promptProvider: promptBuilder,
+          );
+          _groqSession = session;
+          chunkStream = session.chunks;
+        } else {
+          final session = await state.whisperService.startChunkedSession(
+            pcm16Stream: pcmStream,
+            variant: state.tarteelModelVariant,
+            promptProvider: promptBuilder,
+          );
+          _whisperSession = session;
+          chunkStream = session.chunks;
+        }
+
         _whisperPartialsSub?.cancel();
-        _whisperPartialsSub = session.chunks.listen(
+        _whisperPartialsSub = chunkStream.listen(
           (chunkText) {
             if (!mounted || !_isListening) return;
             final merged =
@@ -400,14 +433,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
           },
           onError: (Object e) {
             if (!mounted) return;
-            setState(() => _aiSourceStatus = 'تنبيه محرك ترتيل: $e');
+            setState(() => _aiSourceStatus = 'تنبيه: $e');
           },
         );
       } catch (e) {
         if (mounted) {
           setState(() {
             _isListening = false;
-            _aiSourceStatus = 'تعذّر تشغيل محرك ترتيل: $e';
+            _aiSourceStatus = 'تعذّر تشغيل المحرك: $e';
           });
         }
       }
@@ -473,30 +506,36 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (!_isListening) return;
     setState(() {
       _isListening = false;
-      if (_usingTarteelWhisper) {
+      if (_usingGroqWhisper) {
+        _aiSourceStatus = 'Groq Whisper • جاري إنهاء التحقق...';
+      } else if (_usingTarteelWhisper) {
         _aiSourceStatus = 'محرك ترتيل • جاري إنهاء التحقق...';
       }
     });
 
-    if (_usingTarteelWhisper) {
+    if (_usingTarteelWhisper || _usingGroqWhisper) {
+      final engineLabel = _usingGroqWhisper ? 'Groq Whisper' : 'محرك ترتيل';
       try {
         await _recorder.stop();
         await _whisperSession?.stop();
+        await _groqSession?.stop();
         await _whisperPartialsSub?.cancel();
         _whisperSession = null;
+        _groqSession = null;
         final finalText = _committedTranscript.trim();
         if (!mounted) return;
         setState(() {
-          _aiSourceStatus = finalText.isNotEmpty || _sessionTouchedAyahKeys.isNotEmpty
-              ? 'محرك ترتيل • تم التحقق'
-              : 'لم يتم التقاط صوت واضح، حاول مجدداً';
+          _aiSourceStatus =
+              finalText.isNotEmpty || _sessionTouchedAyahKeys.isNotEmpty
+                  ? '$engineLabel • تم التحقق'
+                  : 'لم يتم التقاط صوت واضح، حاول مجدداً';
         });
         if (finalText.isNotEmpty || _sessionTouchedAyahKeys.isNotEmpty) {
           await _evaluateContinuousSession(finalText, persistResult: true);
         }
       } catch (e) {
         if (mounted) {
-          setState(() => _aiSourceStatus = 'خطأ في محرك ترتيل: $e');
+          setState(() => _aiSourceStatus = 'خطأ في $engineLabel: $e');
         }
       }
       return;
@@ -877,7 +916,33 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     children: [
                       Expanded(
                         child: ChoiceChip(
-                          label: const Center(child: Text('محرك ترتيل')),
+                          label: const Center(
+                            child: Text('Groq (أونلاين)',
+                                style: TextStyle(fontSize: 12)),
+                          ),
+                          selected:
+                              currentEngine == RecitationEngine.groqWhisper,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            color: currentEngine == RecitationEngine.groqWhisper
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onSelected: (_) {
+                            state.setRecitationEngine(
+                                RecitationEngine.groqWhisper);
+                            setModalState(() {});
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(
+                            child: Text('ترتيل (محلي)',
+                                style: TextStyle(fontSize: 12)),
+                          ),
                           selected:
                               currentEngine == RecitationEngine.tarteelWhisper,
                           selectedColor: AppColors.mint,
@@ -895,10 +960,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           },
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: ChoiceChip(
-                          label: const Center(child: Text('المحرك المحلي')),
+                          label: const Center(
+                            child: Text('أندرويد',
+                                style: TextStyle(fontSize: 12)),
+                          ),
                           selected:
                               currentEngine == RecitationEngine.localSpeech,
                           selectedColor: AppColors.mint,

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/app_update_service.dart';
+import 'package:quran_ai/data/services/groq_whisper_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 
 enum MushafDisplayMode {
@@ -16,11 +17,13 @@ enum MushafDisplayMode {
 enum RecitationEngine {
   tarteelWhisper,
   localSpeech,
+  groqWhisper,
 }
 
 class AppState extends ChangeNotifier {
   final QuranRepository repository;
   final WhisperQuranService whisperService;
+  final GroqWhisperService groqService;
   final AppUpdateService updateService;
 
   bool isInitialized = false;
@@ -64,6 +67,8 @@ class AppState extends ChangeNotifier {
   double quranFontSize = 25.0;
   MushafDisplayMode mushafDisplayMode = MushafDisplayMode.cards;
   RecitationEngine recitationEngine = RecitationEngine.tarteelWhisper;
+  TarteelModelVariant tarteelModelVariant = TarteelModelVariant.tiny;
+  String groqApiKey = '';
 
   // Mistakes, Bookmarks & Smart Goals
   List<MistakeRecord> mistakes = [];
@@ -73,8 +78,10 @@ class AppState extends ChangeNotifier {
   AppState({
     required this.repository,
     WhisperQuranService? whisperService,
+    GroqWhisperService? groqService,
     AppUpdateService? updateService,
   })  : whisperService = whisperService ?? WhisperQuranService(),
+        groqService = groqService ?? GroqWhisperService(),
         updateService = updateService ?? AppUpdateService();
 
   double get accuracyPercent {
@@ -150,6 +157,11 @@ class AppState extends ChangeNotifier {
     recitationEngine = RecitationEngine
         .values[engineIdx.clamp(0, RecitationEngine.values.length - 1)];
 
+    final variantIdx = prefs.getInt('tarteelModelVariant') ?? 0;
+    tarteelModelVariant = TarteelModelVariant
+        .values[variantIdx.clamp(0, TarteelModelVariant.values.length - 1)];
+    groqApiKey = prefs.getString('groqApiKey') ?? '';
+
     final activityStr = prefs.getString('dailyActivityMinutes');
     if (activityStr != null) {
       final decoded = jsonDecode(activityStr) as Map<String, dynamic>;
@@ -206,12 +218,30 @@ class AppState extends ChangeNotifier {
     dismissedUpdateTag = prefs.getString('dismissedUpdateTag');
 
     if (!skipAssetLoad) {
-      whisperModelReady = await whisperService.isModelDownloaded();
+      whisperModelReady =
+          await whisperService.isModelDownloaded(variant: tarteelModelVariant);
       currentAppVersion = await updateService.getCurrentVersionLabel();
       unawaited(checkForUpdates(silent: true));
     }
     isInitialized = true;
     notifyListeners();
+  }
+
+  Future<void> setTarteelModelVariant(TarteelModelVariant variant) async {
+    tarteelModelVariant = variant;
+    whisperError = null;
+    whisperModelReady =
+        await whisperService.isModelDownloaded(variant: variant);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('tarteelModelVariant', variant.index);
+  }
+
+  Future<void> setGroqApiKey(String key) async {
+    groqApiKey = key.trim();
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('groqApiKey', groqApiKey);
   }
 
   Future<void> downloadWhisperModel() async {
@@ -223,6 +253,7 @@ class AppState extends ChangeNotifier {
 
     try {
       await whisperService.downloadModel(
+        variant: tarteelModelVariant,
         onProgress: (p) {
           whisperDownloadProgress = p;
           notifyListeners();
@@ -238,7 +269,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteWhisperModel() async {
-    await whisperService.deleteModel();
+    await whisperService.deleteModel(variant: tarteelModelVariant);
     whisperModelReady = false;
     whisperDownloadProgress = 0.0;
     notifyListeners();

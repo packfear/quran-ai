@@ -6,6 +6,32 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:whisper_ggml/whisper_ggml.dart';
 
+enum TarteelModelVariant {
+  tiny,
+  base;
+
+  String get fileName => this == TarteelModelVariant.tiny
+      ? 'tarteel-ai-whisper-tiny-ar-quran-ggml-q8_0.bin'
+      : 'ggml-whisper-base-ar-quran-q8_0.bin';
+
+  String get downloadUrl => this == TarteelModelVariant.tiny
+      ? 'https://huggingface.co/ram-a-dhan/tarteel-whisper-quran-ggml/resolve/main/tarteel-ai-whisper-tiny-ar-quran-ggml-q8_0.bin'
+      : 'https://huggingface.co/lebiggy/whisper-base-ar-quran-ggml/resolve/main/ggml-whisper-base-ar-quran-q8_0.bin';
+
+  int get expectedBytes =>
+      this == TarteelModelVariant.tiny ? 43537433 : 81768585;
+
+  String get sizeLabel =>
+      this == TarteelModelVariant.tiny ? '42 MB' : '81 MB';
+
+  String get title => this == TarteelModelVariant.tiny
+      ? 'ترتيل الخفيف (whisper-tiny-ar-quran)'
+      : 'ترتيل الأساسي (whisper-base-ar-quran)';
+
+  WhisperModel get whisperModel =>
+      this == TarteelModelVariant.tiny ? WhisperModel.tiny : WhisperModel.base;
+}
+
 class TarteelChunkSession {
   static const int sampleRate = 16000;
   static const int bytesPerSample = 2;
@@ -19,6 +45,7 @@ class TarteelChunkSession {
 
   final String modelPath;
   final String tempDirPath;
+  final WhisperModel whisperModel;
   final String Function() promptProvider;
   final StreamController<String> _chunksController =
       StreamController<String>.broadcast();
@@ -35,6 +62,7 @@ class TarteelChunkSession {
   TarteelChunkSession._({
     required this.modelPath,
     required this.tempDirPath,
+    required this.whisperModel,
     required this.promptProvider,
   });
 
@@ -122,7 +150,7 @@ class TarteelChunkSession {
       final wavBytes = WhisperQuranService.buildWavBytes(pcmBytes);
       await wavFile.writeAsBytes(wavBytes, flush: true);
 
-      const whisper = Whisper(model: WhisperModel.base);
+      final whisper = Whisper(model: whisperModel);
       final response = await whisper.transcribe(
         transcribeRequest: TranscribeRequest(
           audio: wavFile.path,
@@ -187,16 +215,19 @@ class WhisperQuranService {
 
   final WhisperController _controller = WhisperController();
 
-  Future<String> getModelPath() async {
+  Future<String> getModelPath({
+    TarteelModelVariant variant = TarteelModelVariant.base,
+  }) async {
     final dir = await getApplicationSupportDirectory();
-    return '${dir.path}/$modelFileName';
+    return '${dir.path}/${variant.fileName}';
   }
 
   Future<WhisperLiveSession> startLiveSession({
     required Stream<Uint8List> pcm16Stream,
     String? initialPrompt,
+    TarteelModelVariant variant = TarteelModelVariant.base,
   }) async {
-    final modelPath = await getModelPath();
+    final modelPath = await getModelPath(variant: variant);
     return _controller.transcribeLive(
       modelPath: modelPath,
       pcm16Stream: pcm16Stream,
@@ -209,9 +240,11 @@ class WhisperQuranService {
     );
   }
 
-  Future<bool> isModelDownloaded() async {
+  Future<bool> isModelDownloaded({
+    TarteelModelVariant variant = TarteelModelVariant.base,
+  }) async {
     try {
-      final path = await getModelPath();
+      final path = await getModelPath(variant: variant);
       final file = File(path);
       return file.existsSync() && file.lengthSync() > 10 * 1024 * 1024;
     } catch (_) {
@@ -219,8 +252,10 @@ class WhisperQuranService {
     }
   }
 
-  Future<void> deleteModel() async {
-    final path = await getModelPath();
+  Future<void> deleteModel({
+    TarteelModelVariant variant = TarteelModelVariant.base,
+  }) async {
+    final path = await getModelPath(variant: variant);
     final file = File(path);
     if (file.existsSync()) {
       await file.delete();
@@ -229,8 +264,9 @@ class WhisperQuranService {
 
   Future<String> downloadModel({
     required void Function(double progress) onProgress,
+    TarteelModelVariant variant = TarteelModelVariant.base,
   }) async {
-    final path = await getModelPath();
+    final path = await getModelPath(variant: variant);
     final tmpPath = '$path.tmp';
     final tmpFile = File(tmpPath);
     if (tmpFile.existsSync()) {
@@ -239,13 +275,13 @@ class WhisperQuranService {
 
     final client = http.Client();
     try {
-      final request = http.Request('GET', Uri.parse(modelDownloadUrl));
+      final request = http.Request('GET', Uri.parse(variant.downloadUrl));
       final response = await client.send(request);
       if (response.statusCode != 200) {
         throw Exception('فشل تحميل النموذج (${response.statusCode})');
       }
 
-      final totalBytes = response.contentLength ?? 81768585;
+      final totalBytes = response.contentLength ?? variant.expectedBytes;
       var receivedBytes = 0;
       final sink = tmpFile.openWrite();
 
@@ -270,12 +306,14 @@ class WhisperQuranService {
   Future<TarteelChunkSession> startChunkedSession({
     required Stream<Uint8List> pcm16Stream,
     required String Function() promptProvider,
+    TarteelModelVariant variant = TarteelModelVariant.base,
   }) async {
-    final modelPath = await getModelPath();
+    final modelPath = await getModelPath(variant: variant);
     final tempDir = await getTemporaryDirectory();
     final session = TarteelChunkSession._(
       modelPath: modelPath,
       tempDirPath: tempDir.path,
+      whisperModel: variant.whisperModel,
       promptProvider: promptProvider,
     );
     session._attach(pcm16Stream);
