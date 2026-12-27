@@ -108,7 +108,7 @@ class _MainShellState extends State<MainShell> {
                     ? null
                     : () async {
                         await state.downloadAndInstallUpdate();
-                        if (ctx.mounted && watched.updateError == null) {
+                        if (ctx.mounted && state.updateError == null) {
                           Navigator.pop(ctx);
                         }
                       },

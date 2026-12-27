@@ -309,6 +309,17 @@ void main() {
       expect(parsed!.displayVersion, '1.0.2+3');
       expect(parsed.downloadUrl, 'https://example.com/quran-ai.apk');
       expect(parsed.formattedSize, '25.0 MB');
+
+      final redirectParsed = AppUpdateService.parseRedirectReleaseTag(
+        'v1.0.3+4',
+        currentVersionRaw: '1.0.1+2',
+      );
+      expect(redirectParsed, isNotNull);
+      expect(redirectParsed!.displayVersion, '1.0.3+4');
+      expect(
+        redirectParsed.downloadUrl,
+        'https://github.com/packfear/quran-ai/releases/download/v1.0.3%2B4/quran-ai-release.apk',
+      );
     });
 
     test('WhisperQuranService builds valid WAV headers and computes RMS', () {

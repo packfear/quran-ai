@@ -118,6 +118,45 @@ class AppUpdateService {
     );
   }
 
+  static AppUpdateInfo? parseRedirectReleaseTag(
+    String tagName, {
+    required String currentVersionRaw,
+  }) {
+    final cleanedTag = tagName.trim();
+    if (cleanedTag.isEmpty) return null;
+    if (!isNewerVersion(latestRaw: cleanedTag, currentRaw: currentVersionRaw)) {
+      return null;
+    }
+    final parsed = parseVersion(cleanedTag);
+    final encodedTag = Uri.encodeComponent(cleanedTag);
+    return AppUpdateInfo(
+      tagName: cleanedTag,
+      latestVersion: '${parsed.major}.${parsed.minor}.${parsed.patch}',
+      latestBuildNumber: parsed.build,
+      downloadUrl:
+          'https://github.com/packfear/quran-ai/releases/download/$encodedTag/quran-ai-release.apk',
+      releaseNotes: '',
+      assetSizeBytes: 0,
+    );
+  }
+
+  Future<AppUpdateInfo?> _checkViaRedirectFallback(
+      String currentVersion) async {
+    final request = http.Request(
+      'GET',
+      Uri.parse('https://github.com/packfear/quran-ai/releases/latest'),
+    )..followRedirects = false;
+    final streamed =
+        await _client.send(request).timeout(const Duration(seconds: 12));
+    final location = streamed.headers['location'] ?? '';
+    await streamed.stream.drain<void>();
+
+    final match = RegExp(r'/releases/tag/([^/?#]+)').firstMatch(location);
+    if (match == null) return null;
+    final tag = Uri.decodeComponent(match.group(1)!);
+    return parseRedirectReleaseTag(tag, currentVersionRaw: currentVersion);
+  }
+
   Future<AppUpdateInfo?> checkForUpdate({String? overrideCurrentVersion}) async {
     final currentVersion =
         overrideCurrentVersion ?? await getCurrentVersionLabel();
@@ -127,8 +166,10 @@ class AppUpdateService {
     ).timeout(const Duration(seconds: 12));
 
     if (response.statusCode == 404) {
-      // No GitHub release published yet.
       return null;
+    }
+    if (response.statusCode == 403 || response.statusCode == 429) {
+      return _checkViaRedirectFallback(currentVersion);
     }
     if (response.statusCode != 200) {
       throw Exception('فشل التحقق من التحديثات (${response.statusCode})');
@@ -178,6 +219,11 @@ class AppUpdateService {
       apkFile.path,
       type: 'application/vnd.android.package-archive',
     );
+    if (result.type == ResultType.permissionDenied) {
+      throw Exception(
+        'يرجى تفعيل صلاحية "السماح بتثبيت التطبيقات من هذا المصدر" لـ Quran AI في إعدادات أندرويد ثم إعادة المحاولة.',
+      );
+    }
     if (result.type != ResultType.done) {
       throw Exception('تعذّر فتح مثبّت التحديث: ${result.message}');
     }
