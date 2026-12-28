@@ -1001,10 +1001,12 @@ class AppState extends ChangeNotifier {
     final now = DateTime.now();
     final surah = repository.getSurah(surahId);
     int? ayahJuz;
+    int? ayahPage;
     if (surah != null) {
       for (final a in surah.ayahs) {
         if (a.numberInSurah == ayahNumber) {
           ayahJuz = a.juz;
+          ayahPage = a.page;
           break;
         }
       }
@@ -1016,10 +1018,13 @@ class AppState extends ChangeNotifier {
       final g = smartGoals[i];
       if (g.isCompletedForPeriod(now)) continue;
 
-      final matchesSurah = g.matchesAyahInRange(surahId, ayahNumber);
+      final matchesSurah =
+          g.matchesAyahInRange(surahId, ayahNumber, ayahPage: ayahPage);
       final matchesJuz =
           g.targetJuz != null && ayahJuz != null && g.targetJuz == ayahJuz;
-      final matchesGeneral = g.targetSurahId == null && g.targetJuz == null;
+      final matchesGeneral = g.targetSurahId == null &&
+          g.targetJuz == null &&
+          !g.hasPageRange;
 
       if (matchesSurah || matchesJuz || matchesGeneral) {
         final updated = g.recordAyahProgress(now, ayahKey);
@@ -1045,6 +1050,12 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> saveSmartGoal(SmartGoal goal) async {
+    smartGoals.insert(0, goal);
+    notifyListeners();
+    await _persistSmartGoals();
+  }
+
   Future<void> addSmartGoal({
     required String title,
     required SmartGoalCategory category,
@@ -1065,8 +1076,7 @@ class AppState extends ChangeNotifier {
         customAyahCount: targetAyahCount,
       );
     }
-    smartGoals.insert(
-      0,
+    await saveSmartGoal(
       SmartGoal(
         id: 'goal-${DateTime.now().millisecondsSinceEpoch}',
         title: title.trim(),
@@ -1080,8 +1090,6 @@ class AppState extends ChangeNotifier {
         createdAt: DateTime.now(),
       ),
     );
-    notifyListeners();
-    await _persistSmartGoals();
   }
 
   Future<void> toggleSmartGoalCompletion(String goalId) async {

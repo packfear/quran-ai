@@ -364,6 +364,270 @@ enum SmartGoalCategory { memorize, review, read }
 
 enum SmartGoalFrequency { daily, friday, weekly }
 
+enum GoalPortionUnit {
+  ayah,
+  page,
+  rub,
+  hizb,
+  juz,
+  surah;
+
+  String get singularLabel => switch (this) {
+        GoalPortionUnit.ayah => 'آية',
+        GoalPortionUnit.page => 'صفحة',
+        GoalPortionUnit.rub => 'ربع',
+        GoalPortionUnit.hizb => 'حزب',
+        GoalPortionUnit.juz => 'جزء',
+        GoalPortionUnit.surah => 'سورة',
+      };
+
+  String formatAmount(int amount) {
+    if (amount == 1) return singularLabel;
+    if (amount == 2) {
+      return switch (this) {
+        GoalPortionUnit.ayah => 'آيتان',
+        GoalPortionUnit.page => 'صفحتان',
+        GoalPortionUnit.rub => 'ربعان',
+        GoalPortionUnit.hizb => 'حزبان',
+        GoalPortionUnit.juz => 'جزءان',
+        GoalPortionUnit.surah => 'سورتان',
+      };
+    }
+    final plural = switch (this) {
+      GoalPortionUnit.ayah => 'آيات',
+      GoalPortionUnit.page => 'صفحات',
+      GoalPortionUnit.rub => 'أرباع',
+      GoalPortionUnit.hizb => 'أحزاب',
+      GoalPortionUnit.juz => 'أجزاء',
+      GoalPortionUnit.surah => 'سور',
+    };
+    return '$amount ${amount <= 10 ? plural : singularLabel}';
+  }
+
+  /// Approximate page equivalent for session/duration calculation.
+  double get approxPagesPerUnit => switch (this) {
+        GoalPortionUnit.ayah => 604.0 / 6236.0,
+        GoalPortionUnit.page => 1.0,
+        GoalPortionUnit.rub => 604.0 / 240.0,
+        GoalPortionUnit.hizb => 604.0 / 60.0,
+        GoalPortionUnit.juz => 604.0 / 30.0,
+        GoalPortionUnit.surah => 604.0 / 114.0,
+      };
+}
+
+enum GoalRangeMode {
+  quran,
+  surah,
+  juz,
+  ayahRange,
+  pageRange,
+}
+
+class GoalPlanSession {
+  final int index;
+  final DateTime date;
+  final String description;
+
+  const GoalPlanSession({
+    required this.index,
+    required this.date,
+    required this.description,
+  });
+}
+
+class GoalPlanPreview {
+  final int totalSessions;
+  final String portionSummary;
+  final String durationLabel;
+  final DateTime estimatedEndDate;
+  final List<GoalPlanSession> sessions;
+
+  const GoalPlanPreview({
+    required this.totalSessions,
+    required this.portionSummary,
+    required this.durationLabel,
+    required this.estimatedEndDate,
+    required this.sessions,
+  });
+
+  static const List<String> _arabicMonths = [
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
+
+  static String formatArabicDate(DateTime dt) =>
+      '${dt.day} ${_arabicMonths[(dt.month - 1).clamp(0, 11)]}';
+
+  static String formatDuration(int totalDays, DateTime endDate) {
+    final months = totalDays ~/ 30;
+    final days = totalDays % 30;
+    final parts = <String>[];
+    if (months > 0) {
+      if (months == 1) {
+        parts.add('شهر واحد');
+      } else if (months == 2) {
+        parts.add('شهران');
+      } else if (months <= 10) {
+        parts.add('$months أشهر');
+      } else {
+        parts.add('$months شهراً');
+      }
+    }
+    if (days > 0 || parts.isEmpty) {
+      if (days == 1) {
+        parts.add('يوم واحد');
+      } else if (days == 2) {
+        parts.add('يومان');
+      } else if (days <= 10 && days > 0) {
+        parts.add('$days أيام');
+      } else {
+        parts.add('$days يوم');
+      }
+    }
+    return '${parts.join(' ')} (${formatArabicDate(endDate)})';
+  }
+
+  static GoalPlanPreview calculate({
+    required GoalRangeMode rangeMode,
+    required GoalPortionUnit portionUnit,
+    required int portionAmount,
+    required SmartGoalFrequency frequency,
+    required int intervalCount,
+    required DateTime startDate,
+    int? totalUnitsInRange,
+    int? startPage,
+    int? endPage,
+    int? startAyah,
+    int? endAyah,
+    bool reverseOrder = false,
+    String? rangeDisplayName,
+    int sessionPreviewLimit = 60,
+  }) {
+    final safeAmount = portionAmount.clamp(1, 6236);
+    final safeInterval = intervalCount.clamp(1, 30);
+    final stepDays = frequency == SmartGoalFrequency.daily
+        ? safeInterval
+        : 7 * safeInterval;
+
+    // Determine exact total in the chosen portion unit (pages or ayahs)
+    double totalInSelectedUnit;
+    if (rangeMode == GoalRangeMode.pageRange &&
+        startPage != null &&
+        endPage != null &&
+        endPage >= startPage) {
+      final totalPages = (endPage - startPage + 1).toDouble();
+      totalInSelectedUnit = totalPages / portionUnit.approxPagesPerUnit;
+    } else if (rangeMode == GoalRangeMode.ayahRange &&
+        startAyah != null &&
+        endAyah != null &&
+        endAyah >= startAyah) {
+      final totalAyahs = (endAyah - startAyah + 1).toDouble();
+      totalInSelectedUnit = portionUnit == GoalPortionUnit.ayah
+          ? totalAyahs
+          : (totalAyahs * GoalPortionUnit.ayah.approxPagesPerUnit) /
+              portionUnit.approxPagesPerUnit;
+    } else if (totalUnitsInRange != null && totalUnitsInRange > 0) {
+      // e.g. Surah or Juz exact ayah count passed by caller
+      final totalAyahs = totalUnitsInRange.toDouble();
+      totalInSelectedUnit = portionUnit == GoalPortionUnit.ayah
+          ? totalAyahs
+          : (totalAyahs * GoalPortionUnit.ayah.approxPagesPerUnit) /
+              portionUnit.approxPagesPerUnit;
+    } else if (rangeMode == GoalRangeMode.juz) {
+      final juzPages = 604.0 / 30.0;
+      totalInSelectedUnit = juzPages / portionUnit.approxPagesPerUnit;
+    } else {
+      // Whole Quran (604 pages)
+      totalInSelectedUnit = 604.0 / portionUnit.approxPagesPerUnit;
+    }
+
+    final totalSessions = (totalInSelectedUnit / safeAmount).ceil().clamp(1, 3650);
+    final totalDays = (totalSessions * stepDays).clamp(1, 36500);
+    final endDate = startDate.add(Duration(days: (totalSessions - 1) * stepDays));
+
+    final freqUnitLabel = switch (frequency) {
+      SmartGoalFrequency.daily =>
+        safeInterval == 1 ? 'يوم' : '$safeInterval أيام',
+      SmartGoalFrequency.weekly =>
+        safeInterval == 1 ? 'أسبوع' : '$safeInterval أسابيع',
+      SmartGoalFrequency.friday =>
+        safeInterval == 1 ? 'جمعة' : '$safeInterval جمعات',
+    };
+    final portionSummary =
+        '${portionUnit.formatAmount(safeAmount)} / $freqUnitLabel';
+    final durationLabel = formatDuration(totalDays, endDate);
+
+    final previewCount = totalSessions.clamp(0, sessionPreviewLimit);
+    final sessions = <GoalPlanSession>[];
+    for (var i = 0; i < previewCount; i++) {
+      final sessionDate = startDate.add(Duration(days: i * stepDays));
+      String desc;
+      if (rangeMode == GoalRangeMode.pageRange &&
+          startPage != null &&
+          endPage != null &&
+          portionUnit == GoalPortionUnit.page) {
+        if (!reverseOrder) {
+          final from = startPage + (i * safeAmount);
+          final to = (from + safeAmount - 1).clamp(startPage, endPage);
+          desc = from == to ? 'صفحة $from' : 'صفحة $from – $to';
+        } else {
+          final to = endPage - (i * safeAmount);
+          final from = (to - safeAmount + 1).clamp(startPage, endPage);
+          desc = from == to ? 'صفحة $from' : 'صفحة $to – $from';
+        }
+      } else if (rangeMode == GoalRangeMode.quran &&
+          portionUnit == GoalPortionUnit.page) {
+        if (!reverseOrder) {
+          final from = 1 + (i * safeAmount);
+          final to = (from + safeAmount - 1).clamp(1, 604);
+          desc = from == to ? 'صفحة $from' : 'صفحة $from – $to';
+        } else {
+          final to = 604 - (i * safeAmount);
+          final from = (to - safeAmount + 1).clamp(1, 604);
+          desc = from == to ? 'صفحة $from' : 'صفحة $to – $from';
+        }
+      } else if (rangeMode == GoalRangeMode.ayahRange &&
+          startAyah != null &&
+          endAyah != null &&
+          portionUnit == GoalPortionUnit.ayah) {
+        final from = startAyah + (i * safeAmount);
+        final to = (from + safeAmount - 1).clamp(startAyah, endAyah);
+        final label = rangeDisplayName ?? '';
+        desc = label.isNotEmpty
+            ? '$label • آية $from – $to'
+            : 'آية $from – $to';
+      } else {
+        desc = portionUnit.formatAmount(safeAmount);
+      }
+      sessions.add(
+        GoalPlanSession(
+          index: i + 1,
+          date: sessionDate,
+          description: desc,
+        ),
+      );
+    }
+
+    return GoalPlanPreview(
+      totalSessions: totalSessions,
+      portionSummary: portionSummary,
+      durationLabel: durationLabel,
+      estimatedEndDate: endDate,
+      sessions: sessions,
+    );
+  }
+}
+
 class SmartGoal {
   final String id;
   final String title;
@@ -373,6 +637,16 @@ class SmartGoal {
   final int? targetJuz;
   final int? startAyah;
   final int? endAyah;
+  final int? startPage;
+  final int? endPage;
+  final int portionAmount;
+  final GoalPortionUnit portionUnit;
+  final GoalRangeMode rangeMode;
+  final int intervalCount;
+  final DateTime? startDate;
+  final bool reverseOrder;
+  final int? reminderHour;
+  final int? reminderMinute;
   final int? lastSurahId;
   final int? lastAyahNumber;
   final int targetAyahCount;
@@ -391,6 +665,16 @@ class SmartGoal {
     this.targetJuz,
     this.startAyah,
     this.endAyah,
+    this.startPage,
+    this.endPage,
+    this.portionAmount = 10,
+    this.portionUnit = GoalPortionUnit.ayah,
+    this.rangeMode = GoalRangeMode.quran,
+    this.intervalCount = 1,
+    this.startDate,
+    this.reverseOrder = false,
+    this.reminderHour,
+    this.reminderMinute,
     this.lastSurahId,
     this.lastAyahNumber,
     this.targetAyahCount = 10,
@@ -408,21 +692,30 @@ class SmartGoal {
       };
 
   String get frequencyLabel => switch (frequency) {
-        SmartGoalFrequency.daily => 'يومياً',
-        SmartGoalFrequency.friday => 'كل جمعة',
-        SmartGoalFrequency.weekly => 'أسبوعياً',
+        SmartGoalFrequency.daily =>
+          intervalCount == 1 ? 'يومياً' : 'كل $intervalCount أيام',
+        SmartGoalFrequency.friday =>
+          intervalCount == 1 ? 'كل جمعة' : 'كل $intervalCount جمعات',
+        SmartGoalFrequency.weekly =>
+          intervalCount == 1 ? 'أسبوعياً' : 'كل $intervalCount أسابيع',
       };
 
   bool get hasAyahRange =>
       targetSurahId != null && startAyah != null && endAyah != null;
 
+  bool get hasPageRange => startPage != null && endPage != null;
+
   String? get rangeLabel {
-    if (!hasAyahRange) return null;
-    return 'من $startAyah إلى $endAyah';
+    if (hasAyahRange) return 'من آية $startAyah إلى $endAyah';
+    if (hasPageRange) return 'صفحة $startPage – $endPage';
+    return null;
   }
 
-  /// Checks whether [surahId]:[ayahNumber] falls inside this goal's configured ayah range.
-  bool matchesAyahInRange(int surahId, int ayahNumber) {
+  /// Checks whether [surahId]:[ayahNumber] (and optional [ayahPage]) falls inside this goal's range.
+  bool matchesAyahInRange(int surahId, int ayahNumber, {int? ayahPage}) {
+    if (hasPageRange && ayahPage != null) {
+      return ayahPage >= startPage! && ayahPage <= endPage!;
+    }
     if (targetSurahId == null || targetSurahId != surahId || targetJuz != null) {
       return false;
     }
@@ -572,6 +865,16 @@ class SmartGoal {
     int? lastAyahNumber,
     int? startAyah,
     int? endAyah,
+    int? startPage,
+    int? endPage,
+    int? portionAmount,
+    GoalPortionUnit? portionUnit,
+    GoalRangeMode? rangeMode,
+    int? intervalCount,
+    DateTime? startDate,
+    bool? reverseOrder,
+    int? reminderHour,
+    int? reminderMinute,
   }) {
     return SmartGoal(
       id: id,
@@ -582,6 +885,16 @@ class SmartGoal {
       targetJuz: targetJuz,
       startAyah: startAyah ?? this.startAyah,
       endAyah: endAyah ?? this.endAyah,
+      startPage: startPage ?? this.startPage,
+      endPage: endPage ?? this.endPage,
+      portionAmount: portionAmount ?? this.portionAmount,
+      portionUnit: portionUnit ?? this.portionUnit,
+      rangeMode: rangeMode ?? this.rangeMode,
+      intervalCount: intervalCount ?? this.intervalCount,
+      startDate: startDate ?? this.startDate,
+      reverseOrder: reverseOrder ?? this.reverseOrder,
+      reminderHour: reminderHour ?? this.reminderHour,
+      reminderMinute: reminderMinute ?? this.reminderMinute,
       lastSurahId: lastSurahId ?? this.lastSurahId,
       lastAyahNumber: lastAyahNumber ?? this.lastAyahNumber,
       targetAyahCount: targetAyahCount,
@@ -603,6 +916,16 @@ class SmartGoal {
         'targetJuz': targetJuz,
         'startAyah': startAyah,
         'endAyah': endAyah,
+        'startPage': startPage,
+        'endPage': endPage,
+        'portionAmount': portionAmount,
+        'portionUnit': portionUnit.name,
+        'rangeMode': rangeMode.name,
+        'intervalCount': intervalCount,
+        'startDate': startDate?.toIso8601String(),
+        'reverseOrder': reverseOrder,
+        'reminderHour': reminderHour,
+        'reminderMinute': reminderMinute,
         'lastSurahId': lastSurahId,
         'lastAyahNumber': lastAyahNumber,
         'targetAyahCount': targetAyahCount,
@@ -616,9 +939,36 @@ class SmartGoal {
   factory SmartGoal.fromJson(Map<String, dynamic> json) {
     final catName = json['category'] as String? ?? 'read';
     final freqName = json['frequency'] as String? ?? 'daily';
+    final portionUnitName = json['portionUnit'] as String?;
+    final rangeModeName = json['rangeMode'] as String?;
     final keysRaw = (json['completedAyahKeys'] as List<dynamic>?) ?? const [];
     final periodsRaw =
         (json['completedPeriods'] as List<dynamic>?) ?? const [];
+    final tSurah = json['targetSurahId'] as int?;
+    final tJuz = json['targetJuz'] as int?;
+    final sAyah = (json['startAyah'] as num?)?.toInt();
+    final eAyah = (json['endAyah'] as num?)?.toInt();
+    final sPage = (json['startPage'] as num?)?.toInt();
+    final ePage = (json['endPage'] as num?)?.toInt();
+
+    GoalRangeMode inferredMode;
+    if (rangeModeName != null) {
+      inferredMode = GoalRangeMode.values.firstWhere(
+        (e) => e.name == rangeModeName,
+        orElse: () => GoalRangeMode.quran,
+      );
+    } else if (sPage != null && ePage != null) {
+      inferredMode = GoalRangeMode.pageRange;
+    } else if (tJuz != null) {
+      inferredMode = GoalRangeMode.juz;
+    } else if (tSurah != null && sAyah != null && eAyah != null) {
+      inferredMode = GoalRangeMode.ayahRange;
+    } else if (tSurah != null) {
+      inferredMode = GoalRangeMode.surah;
+    } else {
+      inferredMode = GoalRangeMode.quran;
+    }
+
     return SmartGoal(
       id: json['id'] as String,
       title: json['title'] as String,
@@ -630,10 +980,25 @@ class SmartGoal {
         (e) => e.name == freqName,
         orElse: () => SmartGoalFrequency.daily,
       ),
-      targetSurahId: json['targetSurahId'] as int?,
-      targetJuz: json['targetJuz'] as int?,
-      startAyah: (json['startAyah'] as num?)?.toInt(),
-      endAyah: (json['endAyah'] as num?)?.toInt(),
+      targetSurahId: tSurah,
+      targetJuz: tJuz,
+      startAyah: sAyah,
+      endAyah: eAyah,
+      startPage: sPage,
+      endPage: ePage,
+      portionAmount: (json['portionAmount'] as num?)?.toInt() ?? 10,
+      portionUnit: GoalPortionUnit.values.firstWhere(
+        (e) => e.name == portionUnitName,
+        orElse: () => GoalPortionUnit.ayah,
+      ),
+      rangeMode: inferredMode,
+      intervalCount: (json['intervalCount'] as num?)?.toInt() ?? 1,
+      startDate: json['startDate'] != null
+          ? DateTime.tryParse(json['startDate'] as String)
+          : null,
+      reverseOrder: json['reverseOrder'] as bool? ?? false,
+      reminderHour: (json['reminderHour'] as num?)?.toInt(),
+      reminderMinute: (json['reminderMinute'] as num?)?.toInt(),
       lastSurahId: (json['lastSurahId'] as num?)?.toInt(),
       lastAyahNumber: (json['lastAyahNumber'] as num?)?.toInt(),
       targetAyahCount: (json['targetAyahCount'] as num?)?.toInt() ?? 10,

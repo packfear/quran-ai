@@ -18,6 +18,7 @@ import 'package:quran_ai/data/services/voice_calibration_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/main.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/screens/add_goal_screen.dart';
 import 'package:quran_ai/ui/widgets/tafsir_sheet.dart';
 
 void main() {
@@ -907,7 +908,7 @@ void main() {
 
       final created = state.smartGoals.first;
       expect(created.targetAyahCount, 11);
-      expect(created.rangeLabel, 'من 10 إلى 20');
+      expect(created.rangeLabel, 'من آية 10 إلى 20');
       expect(created.matchesAyahInRange(18, 9), isFalse);
       expect(created.matchesAyahInRange(18, 10), isTrue);
       expect(created.matchesAyahInRange(18, 20), isTrue);
@@ -983,6 +984,64 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1500));
       await tester.pumpAndSettle();
       expect(find.text('Quran AI'), findsOneWidget);
+    });
+
+    testWidgets('GoalPlanPreview calculates 302 sessions and AddGoalScreen saves goal',
+        (tester) async {
+      final preview = GoalPlanPreview.calculate(
+        rangeMode: GoalRangeMode.quran,
+        portionUnit: GoalPortionUnit.page,
+        portionAmount: 2,
+        frequency: SmartGoalFrequency.daily,
+        intervalCount: 1,
+        startDate: DateTime(2026, 12, 28),
+      );
+      expect(preview.totalSessions, 302);
+      expect(preview.portionSummary, 'صفحتان / يوم');
+      expect(preview.sessions.first.description, 'صفحة 1 – 2');
+
+      SharedPreferences.setMockInitialValues({});
+      final appState = AppState(repository: QuranRepository());
+      await appState.initialize(skipAssetLoad: true);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: appState,
+          child: MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: const AddGoalScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('ورد جديد'), findsOneWidget);
+      expect(find.text('حدد نيتك'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('302 جلسة'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('302 جلسة'), findsOneWidget);
+      expect(find.text('صفحتان / يوم'), findsOneWidget);
+      expect(find.text('اعرض الخطة المخصصة'), findsOneWidget);
+
+      final confirmBtn = find.text('أكّد');
+      await tester.scrollUntilVisible(
+        confirmBtn,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(confirmBtn);
+      await tester.pumpAndSettle();
+
+      expect(appState.smartGoals, isNotEmpty);
+      expect(appState.smartGoals.first.portionAmount, 2);
+      expect(appState.smartGoals.first.portionUnit, GoalPortionUnit.page);
+      expect(appState.smartGoals.first.rangeMode, GoalRangeMode.quran);
     });
   });
 }
