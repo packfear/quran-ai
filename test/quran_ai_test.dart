@@ -652,6 +652,24 @@ void main() {
       expect(res.activeAyahIndex, 1);
       expect(ayahs[res.activeAyahIndex].page, 3);
     });
+
+    test('RecitationAligner ignores non-spoken pause marks and symbols between words', () {
+      const ayahWithMarks =
+          'ذَٰلِكَ ۘ الْكِتَابُ ۚ لَا رَيْبَ ۛ فِيهِ ۖ هُدًى ۗ لِّلْمُتَّقِينَ ۞ ۩ *';
+      final aligned = RecitationAligner.align(
+        expectedUthmaniText: ayahWithMarks,
+        spokenText: 'ذلك الكتاب لا ريب فيه هدى للمتقين',
+      );
+      expect(aligned.length, ArabicNormalizer.splitWords(ayahWithMarks).length);
+      expect(
+        aligned.where((w) => w.status == WordMatchStatus.wrong || w.status == WordMatchStatus.missed),
+        isEmpty,
+      );
+      expect(
+        aligned.every((w) => w.status == WordMatchStatus.correct),
+        isTrue,
+      );
+    });
   });
 }
 

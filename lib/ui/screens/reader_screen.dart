@@ -692,6 +692,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           _alignments[key] = res;
           _sessionTouchedAyahKeys.add(key);
           for (final item in res) {
+            if (ArabicNormalizer.isNonSpokenMark(item.expectedWord)) continue;
             if (item.status == WordMatchStatus.correct) _completedCorrect++;
             if (item.status == WordMatchStatus.wrong) _completedWrong++;
             if (item.status == WordMatchStatus.missed) _completedMissed++;
@@ -706,6 +707,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _sessionTouchedAyahKeys.add(key);
         if (ayahIdx >= multi.activeAyahIndex) {
           for (final item in res) {
+            if (ArabicNormalizer.isNonSpokenMark(item.expectedWord)) continue;
             if (item.status == WordMatchStatus.correct) activeWindowCorrect++;
             if (item.status == WordMatchStatus.wrong) activeWindowWrong++;
             if (item.status == WordMatchStatus.missed) activeWindowMissed++;
@@ -781,7 +783,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
         final surahName = state.repository.getSurah(sId)?.name ?? _activeSurah.name;
 
         for (final w in aligned) {
-          if (w.status == WordMatchStatus.pending) continue;
+          if (w.status == WordMatchStatus.pending ||
+              ArabicNormalizer.isNonSpokenMark(w.expectedWord)) {
+            continue;
+          }
           total++;
           if (w.status == WordMatchStatus.correct) {
             correct++;

@@ -68,6 +68,12 @@ class ArabicNormalizer {
     return trimmed.split(_multiSpaceRegex);
   }
 
+  /// True for Quranic pause marks and symbols (e.g. ۖ, ۗ, ۘ, ۙ, ۚ, ۛ, ۜ, ۞, ۩, *)
+  /// that are displayed in the Mushaf but not spoken aloud.
+  static bool isNonSpokenMark(String rawWord) {
+    return normalize(rawWord).isEmpty;
+  }
+
   static int levenshtein(String a, String b) {
     if (a == b) return 0;
     if (a.isEmpty) return b.length;
@@ -173,6 +179,7 @@ class RecitationAligner {
       final words = ArabicNormalizer.splitWords(ayahTexts[aIdx]);
       ayahRawWords[aIdx] = words;
       for (var wIdx = 0; wIdx < words.length; wIdx++) {
+        if (ArabicNormalizer.isNonSpokenMark(words[wIdx])) continue;
         expectedFlat.add(
           _IndexedExpectedWord(
             ayahIndex: aIdx,
@@ -280,23 +287,53 @@ class RecitationAligner {
       }
     }
 
-    // Build per-ayah results for touched ayahs
+    // Build per-ayah results for touched ayahs, preserving non-spoken marks at exact indices
     final perAyah = <int, List<WordAlignmentResult>>{};
     final lastTouchedAyah = expectedFlat[bestI - 1].ayahIndex;
 
+    final alignedByKey = <String, ({WordMatchStatus status, String? spoken})>{};
     for (var i = 0; i < n; i++) {
       final item = expectedFlat[i];
       if (item.ayahIndex > lastTouchedAyah) break;
-
-      perAyah.putIfAbsent(item.ayahIndex, () => []);
-      perAyah[item.ayahIndex]!.add(
-        WordAlignmentResult(
-          index: item.wordIndexInAyah,
-          expectedWord: item.rawWord,
-          spokenWord: alignedSpoken[i],
-          status: alignedExpected[i],
-        ),
+      alignedByKey['${item.ayahIndex}:${item.wordIndexInAyah}'] = (
+        status: alignedExpected[i],
+        spoken: alignedSpoken[i],
       );
+    }
+
+    for (var aIdx = startAyahIndex; aIdx <= lastTouchedAyah; aIdx++) {
+      final words = ayahRawWords[aIdx] ?? const [];
+      final results = <WordAlignmentResult>[];
+      var lastSeenNonPending = false;
+      for (var wIdx = 0; wIdx < words.length; wIdx++) {
+        final raw = words[wIdx];
+        if (ArabicNormalizer.isNonSpokenMark(raw)) {
+          results.add(
+            WordAlignmentResult(
+              index: wIdx,
+              expectedWord: raw,
+              status: lastSeenNonPending
+                  ? WordMatchStatus.correct
+                  : WordMatchStatus.pending,
+            ),
+          );
+        } else {
+          final entry = alignedByKey['$aIdx:$wIdx'];
+          final status = entry?.status ?? WordMatchStatus.pending;
+          if (status != WordMatchStatus.pending) {
+            lastSeenNonPending = true;
+          }
+          results.add(
+            WordAlignmentResult(
+              index: wIdx,
+              expectedWord: raw,
+              spokenWord: entry?.spoken,
+              status: status,
+            ),
+          );
+        }
+      }
+      perAyah[aIdx] = results;
     }
 
     // Advance activeAyahIndex to next ayah if lastTouchedAyah is completely aligned
