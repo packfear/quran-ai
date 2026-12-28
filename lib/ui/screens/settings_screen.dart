@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/core/utils/tajweed_colorizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
+import 'package:quran_ai/data/services/backup_service.dart';
 import 'package:quran_ai/data/services/tafsir_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
@@ -135,6 +137,12 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 22),
+          _TajweedSettingsCard(state: state),
+          const SizedBox(height: 22),
+          _RemindersSettingsCard(state: state),
+          const SizedBox(height: 22),
+          _BackupSettingsCard(state: state),
           const SizedBox(height: 22),
 
           Text(
@@ -1005,6 +1013,408 @@ class _SettingsTafsirRow extends StatelessWidget {
             style: TextStyle(fontSize: 11.5, color: AppColors.mint),
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _TajweedSettingsCard extends StatelessWidget {
+  final AppState state;
+
+  const _TajweedSettingsCard({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark;
+    const rules = [
+      TajweedRule.ghunnah,
+      TajweedRule.idgham,
+      TajweedRule.ikhfaIqlab,
+      TajweedRule.qalqalah,
+      TajweedRule.madd,
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'أحكام التجويد الملوّنة',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: AppColors.mint,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: state.tajweedEnabled,
+                activeThumbColor: AppColors.mint,
+                title: const Text(
+                  'تفعيل تلوين أحكام التجويد',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'يميز الغنة والإدغام والإخفاء والقلقلة والمدود مع مراعاة رواية ${state.riwayah.label} (يتوقف تلقائياً أثناء التسميع الحي).',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                onChanged: (v) => state.setTajweedEnabled(v),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 10,
+                runSpacing: 6,
+                children: rules.map((r) {
+                  final color = r.color(isDark: isDark);
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        r.labelAr,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RemindersSettingsCard extends StatelessWidget {
+  final AppState state;
+
+  const _RemindersSettingsCard({required this.state});
+
+  String _formatTime(int hour, int minute) =>
+      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+
+  Future<void> _pickTime(
+    BuildContext context, {
+    required int hour,
+    required int minute,
+    required ValueChanged<TimeOfDay> onPicked,
+  }) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: hour, minute: minute),
+    );
+    if (picked != null) {
+      onPicked(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = state.reminderSettings;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'التذكيرات والإشعارات الذكية',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: AppColors.mint,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: r.dailyEnabled,
+                activeThumbColor: AppColors.mint,
+                title: const Text(
+                  'تذكير الورد اليومي',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'الساعة ${_formatTime(r.dailyHour, r.dailyMinute)} • يُتخطّى تلقائياً إذا أتممت هدف اليوم.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                onChanged: (v) => state.updateReminderSettings(
+                  r.copyWith(dailyEnabled: v),
+                ),
+              ),
+              if (r.dailyEnabled)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: () => _pickTime(
+                      context,
+                      hour: r.dailyHour,
+                      minute: r.dailyMinute,
+                      onPicked: (t) => state.updateReminderSettings(
+                        r.copyWith(dailyHour: t.hour, dailyMinute: t.minute),
+                      ),
+                    ),
+                    icon: const Icon(Icons.schedule_rounded, size: 17),
+                    label: Text(
+                      'تغيير الوقت (${_formatTime(r.dailyHour, r.dailyMinute)})',
+                    ),
+                  ),
+                ),
+              Divider(color: AppColors.border, height: 14),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: r.fridayKahfEnabled,
+                activeThumbColor: AppColors.mint,
+                title: const Text(
+                  'تذكير سورة الكهف (كل جمعة)',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'يوم الجمعة الساعة ${_formatTime(r.fridayHour, r.fridayMinute)}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                onChanged: (v) => state.updateReminderSettings(
+                  r.copyWith(fridayKahfEnabled: v),
+                ),
+              ),
+              if (r.fridayKahfEnabled)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: () => _pickTime(
+                      context,
+                      hour: r.fridayHour,
+                      minute: r.fridayMinute,
+                      onPicked: (t) => state.updateReminderSettings(
+                        r.copyWith(fridayHour: t.hour, fridayMinute: t.minute),
+                      ),
+                    ),
+                    icon: const Icon(Icons.schedule_rounded, size: 17),
+                    label: Text(
+                      'تغيير الوقت (${_formatTime(r.fridayHour, r.fridayMinute)})',
+                    ),
+                  ),
+                ),
+              Divider(color: AppColors.border, height: 14),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: r.weeklyReviewEnabled,
+                activeThumbColor: AppColors.mint,
+                title: const Text(
+                  'تذكير المراجعة الأسبوعية',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'كل خميس الساعة ${_formatTime(r.weeklyHour, r.weeklyMinute)}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                onChanged: (v) => state.updateReminderSettings(
+                  r.copyWith(weeklyReviewEnabled: v),
+                ),
+              ),
+              if (r.weeklyReviewEnabled)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: () => _pickTime(
+                      context,
+                      hour: r.weeklyHour,
+                      minute: r.weeklyMinute,
+                      onPicked: (t) => state.updateReminderSettings(
+                        r.copyWith(weeklyHour: t.hour, weeklyMinute: t.minute),
+                      ),
+                    ),
+                    icon: const Icon(Icons.schedule_rounded, size: 17),
+                    label: Text(
+                      'تغيير الوقت (${_formatTime(r.weeklyHour, r.weeklyMinute)})',
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 6),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await state.sendTestNotification();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('تم إرسال إشعار تجريبي.'),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                label: const Text('إرسال إشعار تجريبي'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BackupSettingsCard extends StatelessWidget {
+  final AppState state;
+
+  const _BackupSettingsCard({required this.state});
+
+  Future<void> _export(BuildContext context) async {
+    try {
+      final jsonStr = state.exportBackupJson();
+      await BackupService.shareBackupJson(jsonStr);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذّر تصدير النسخة الاحتياطية: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _import(BuildContext context) async {
+    try {
+      final rawJson = await BackupService.pickBackupJson();
+      if (rawJson == null) return;
+      final preview = BackupService.parseAndValidate(rawJson);
+      if (!context.mounted) return;
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('تأكيد استيراد النسخة الاحتياطية'),
+          content: Text(
+            'سيتم استبدال بياناتك الحالية بمحتوى الملف:\n'
+            '• العلامات والملاحظات: ${preview.bookmarksCount}\n'
+            '• الأهداف الذكية: ${preview.smartGoalsCount}\n'
+            '• أيام النشاط: ${preview.activeDaysCount}\n'
+            '• الأخطاء المحفوظة: ${preview.mistakesCount}',
+            style: const TextStyle(height: 1.6),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.mint,
+                foregroundColor: AppColors.background,
+              ),
+              child: const Text('استيراد واستعادة'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true && context.mounted) {
+        await state.importBackupJson(rawJson);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('تمت استعادة النسخة الاحتياطية بنجاح.'),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('فشل الاستيراد: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'النسخ الاحتياطي والبيانات',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: AppColors.mint,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'صدّر تقدمك والعلامات والملاحظات والأهداف كملف JSON آمن (بدون مفاتيح API) لاستعادتها على أي جهاز.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.textSecondary,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => _export(context),
+                      icon: const Icon(Icons.upload_file_rounded, size: 18),
+                      label: const Text('تصدير JSON'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.mint,
+                        foregroundColor: AppColors.background,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _import(context),
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: const Text('استيراد JSON'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

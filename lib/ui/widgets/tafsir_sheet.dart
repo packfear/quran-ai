@@ -5,6 +5,8 @@ import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/services/tafsir_service.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/widgets/ayah_share_sheet.dart';
+import 'package:quran_ai/ui/widgets/bookmark_note_sheet.dart';
 
 Future<void> showTafsirBottomSheet(
   BuildContext context,
@@ -269,6 +271,38 @@ class _TafsirBottomSheetState extends State<_TafsirBottomSheet> {
                                       label: const Text('التالية'),
                                     ),
                                     const Spacer(),
+                                    IconButton(
+                                      tooltip: 'علامة وملاحظة',
+                                      onPressed: () => showBookmarkNoteSheet(
+                                        context,
+                                        state,
+                                        surah: widget.surah,
+                                        ayah: _currentAyah,
+                                      ),
+                                      icon: Icon(
+                                        state.isBookmarked(
+                                          widget.surah.id,
+                                          _currentAyah.numberInSurah,
+                                        )
+                                            ? Icons.bookmark_rounded
+                                            : Icons.bookmark_add_outlined,
+                                        color: AppColors.gold,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'مشاركة كبطاقة',
+                                      onPressed: () => showAyahShareSheet(
+                                        context,
+                                        state,
+                                        surah: widget.surah,
+                                        ayah: _currentAyah,
+                                        tafsirSnippet: tafsirText,
+                                      ),
+                                      icon: Icon(
+                                        Icons.ios_share_rounded,
+                                        color: AppColors.mint,
+                                      ),
+                                    ),
                                     IconButton(
                                       tooltip: 'نسخ التفسير',
                                       onPressed: () {

@@ -7,9 +7,11 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
+import 'package:quran_ai/core/utils/tajweed_colorizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/app_update_service.dart';
+import 'package:quran_ai/data/services/backup_service.dart';
 import 'package:quran_ai/data/services/mutashabihat_service.dart';
 import 'package:quran_ai/data/services/tafsir_service.dart';
 import 'package:quran_ai/data/services/voice_calibration_service.dart';
@@ -668,6 +670,136 @@ void main() {
       expect(
         aligned.every((w) => w.status == WordMatchStatus.correct),
         isTrue,
+      );
+    });
+  });
+
+  group('Smart Features Pack (Defaults, Bookmarks, Tajweed, Backup, Analytics)', () {
+    test('New user starts with zeroed stats and no accuracy data', () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(repository: QuranRepository());
+      await state.initialize(skipAssetLoad: true);
+
+      expect(state.currentStreak, 0);
+      expect(state.bestStreak, 0);
+      expect(state.todayMinutes, 0);
+      expect(state.weeklyAyahsCount, 0);
+      expect(state.totalMinutes, 0);
+      expect(state.activeDaysCount, 0);
+      expect(state.correctWordsCount, 0);
+      expect(state.totalAttemptedWords, 0);
+      expect(state.dailyActivityMinutes, isEmpty);
+      expect(state.hasAccuracyData, isFalse);
+      expect(state.accuracyPercent, 0.0);
+    });
+
+    test('BookmarkItem supports backward-compatible JSON and categories/notes', () {
+      final legacyJson = {
+        'surahId': 18,
+        'surahName': 'سورة الكهف',
+        'ayahNumber': 10,
+        'page': 294,
+        'createdAt': DateTime(2026, 1, 1).toIso8601String(),
+      };
+      final legacy = BookmarkItem.fromJson(legacyJson);
+      expect(legacy.category, BookmarkCategory.wird);
+      expect(legacy.note, isNull);
+
+      final rich = legacy.copyWith(
+        category: BookmarkCategory.tadabbur,
+        note: 'دعاء الفتية في الكهف',
+      );
+      final roundTrip = BookmarkItem.fromJson(rich.toJson());
+      expect(roundTrip.category, BookmarkCategory.tadabbur);
+      expect(roundTrip.note, 'دعاء الفتية في الكهف');
+    });
+
+    test('TajweedColorizer preserves exact input text and highlights rules', () {
+      const sample = 'إِنَّا أَعْطَيْنَاكَ الْكَوْثَرَ ۚ وَمِنْ شَرِّ غَاسِقٍ إِذَا وَقَبَ';
+      final hafsSegments =
+          TajweedColorizer.analyze(sample, riwayah: QuranRiwayah.hafs);
+      expect(hafsSegments.map((s) => s.text).join(), sample);
+      expect(hafsSegments.any((s) => s.rule == TajweedRule.ghunnah), isTrue);
+      expect(hafsSegments.any((s) => s.rule == TajweedRule.ikhfaIqlab), isTrue);
+
+      const badal = 'ءَامَنُوا';
+      final warshSegments =
+          TajweedColorizer.analyze(badal, riwayah: QuranRiwayah.warsh);
+      expect(warshSegments.map((s) => s.text).join(), badal);
+      expect(warshSegments.any((s) => s.rule == TajweedRule.madd), isTrue);
+    });
+
+    test('BackupService export/import round-trip preserves state and excludes API key', () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(repository: QuranRepository());
+      await state.initialize(skipAssetLoad: true);
+
+      await state.setGroqApiKey('secret-key-should-not-export');
+      await state.setTajweedEnabled(true);
+      await state.updateReminderSettings(
+        const ReminderSettings(dailyEnabled: true, dailyHour: 21, dailyMinute: 15),
+        requestPermissionIfEnabling: false,
+      );
+      const surah = Surah(
+        id: 1,
+        name: 'سورة الفاتحة',
+        englishName: 'Al-Fatihah',
+        revelationType: 'meccan',
+        startPage: 1,
+        ayahs: [
+          Ayah(numberInSurah: 1, globalNumber: 1, text: 'بسم الله', juz: 1, page: 1),
+        ],
+      );
+      await state.saveBookmark(
+        surah: surah,
+        ayah: surah.ayahs.first,
+        category: BookmarkCategory.hifz,
+        note: 'ملاحظة للاختبار',
+      );
+      await state.recordRecitationSession(
+        correctWords: 8,
+        totalWords: 10,
+        minutesSpent: 5,
+        newMistakes: [
+          MistakeRecord(
+            id: 'm1',
+            surahId: 1,
+            surahName: 'سورة الفاتحة',
+            ayahNumber: 1,
+            expectedWord: 'الرحمن',
+            type: MistakeType.wrongWord,
+            createdAt: DateTime(2026, 12, 28),
+          ),
+        ],
+      );
+
+      final exported = state.exportBackupJson();
+      expect(exported.contains('secret-key-should-not-export'), isFalse);
+
+      final preview = BackupService.parseAndValidate(exported);
+      expect(preview.bookmarksCount, 1);
+      expect(preview.mistakesCount, 1);
+      expect(preview.activeDaysCount, 1);
+
+      final restored = AppState(repository: QuranRepository());
+      await restored.initialize(skipAssetLoad: true);
+      await restored.importBackupJson(exported, syncNotifications: false);
+
+      expect(restored.tajweedEnabled, isTrue);
+      expect(restored.reminderSettings.dailyEnabled, isTrue);
+      expect(restored.reminderSettings.dailyHour, 21);
+      expect(restored.bookmarks.single.category, BookmarkCategory.hifz);
+      expect(restored.bookmarks.single.note, 'ملاحظة للاختبار');
+      expect(restored.correctWordsCount, 8);
+      expect(restored.totalAttemptedWords, 10);
+      expect(restored.weeklyAccuracyHistory, isNotEmpty);
+      expect(restored.topMistakeSurahs.single.surahId, 1);
+      expect(restored.topMistakeSurahs.single.count, 1);
+      expect(restored.topMistakeSurahs.single.topAyahNumber, 1);
+
+      expect(
+        () => BackupService.parseAndValidate('{"app":"other"}'),
+        throwsFormatException,
       );
     });
   });

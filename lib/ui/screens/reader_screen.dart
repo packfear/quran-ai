@@ -8,12 +8,15 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
+import 'package:quran_ai/core/utils/tajweed_colorizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/services/audio_player_service.dart';
 import 'package:quran_ai/data/services/groq_whisper_service.dart';
 import 'package:quran_ai/data/services/voice_calibration_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/widgets/ayah_share_sheet.dart';
+import 'package:quran_ai/ui/widgets/bookmark_note_sheet.dart';
 import 'package:quran_ai/ui/widgets/reciters_sheet.dart';
 import 'package:quran_ai/ui/widgets/tafsir_sheet.dart';
 
@@ -1214,12 +1217,24 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ),
         actions: [
           IconButton(
+            onPressed: () => state.setTajweedEnabled(!state.tajweedEnabled),
+            icon: Icon(
+              Icons.palette_outlined,
+              color: state.tajweedEnabled ? AppColors.mint : null,
+            ),
+            tooltip: state.tajweedEnabled
+                ? 'إيقاف تلوين التجويد'
+                : 'تفعيل تلوين التجويد',
+          ),
+          IconButton(
             onPressed: () => _showMushafOptionsSheet(context, state),
             icon: const Icon(Icons.menu_book_rounded),
             tooltip: 'تبديل نمط المصحف والمحرك',
           ),
           IconButton(
-            onPressed: () => state.toggleBookmark(
+            onPressed: () => showBookmarkNoteSheet(
+              context,
+              state,
               surah: _activeSurah,
               ayah: activeAyah,
             ),
@@ -1227,9 +1242,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
               isActiveBookmarked
                   ? Icons.bookmark_rounded
                   : Icons.bookmark_border_rounded,
-              color: isActiveBookmarked ? AppColors.gold : null,
+              color: isActiveBookmarked
+                  ? bookmarkCategoryColor(
+                      state
+                              .getBookmark(
+                                _activeSurah.id,
+                                activeAyah.numberInSurah,
+                              )
+                              ?.category ??
+                          BookmarkCategory.wird,
+                    )
+                  : null,
             ),
-            tooltip: 'حفظ علامة',
+            tooltip: 'علامة وملاحظة',
           ),
           IconButton(
             onPressed: _showSimulationDialog,
@@ -1489,16 +1514,39 @@ class _ReaderScreenState extends State<ReaderScreen> {
         hideUnrevealed: hideUnrevealed,
       );
 
-      spans.add(
-        TextSpan(
-          text: '${styleResult.displayText} ',
-          recognizer: tapRecognizer,
-          style: AppTheme.quranTextStyle(
-            fontSize: state.quranFontSize,
-            color: styleResult.color,
-          ).copyWith(backgroundColor: styleResult.bgColor),
-        ),
-      );
+      final baseWordStyle = AppTheme.quranTextStyle(
+        fontSize: state.quranFontSize,
+        color: styleResult.color,
+      ).copyWith(backgroundColor: styleResult.bgColor);
+
+      if (state.tajweedEnabled &&
+          wordResult == null &&
+          !styleResult.isHidden &&
+          nextWordIndex != wIdx) {
+        final tajweedSpans = TajweedColorizer.buildSpans(
+          '${styleResult.displayText} ',
+          riwayah: state.riwayah,
+          baseStyle: baseWordStyle,
+          isDark: AppColors.isDark,
+        );
+        for (final s in tajweedSpans) {
+          spans.add(
+            TextSpan(
+              text: s.text,
+              recognizer: tapRecognizer,
+              style: s.style,
+            ),
+          );
+        }
+      } else {
+        spans.add(
+          TextSpan(
+            text: '${styleResult.displayText} ',
+            recognizer: tapRecognizer,
+            style: baseWordStyle,
+          ),
+        );
+      }
     }
 
     spans.add(
@@ -1839,7 +1887,25 @@ class _ReaderScreenState extends State<ReaderScreen> {
                             children: [
                               IconButton(
                                 visualDensity: VisualDensity.compact,
-                                onPressed: () => state.toggleBookmark(
+                                tooltip: 'مشاركة كبطاقة',
+                                onPressed: () => showAyahShareSheet(
+                                  context,
+                                  state,
+                                  surah: _activeSurah,
+                                  ayah: ayah,
+                                ),
+                                icon: Icon(
+                                  Icons.ios_share_rounded,
+                                  color: AppColors.textMuted,
+                                  size: 19,
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'علامة وملاحظة',
+                                onPressed: () => showBookmarkNoteSheet(
+                                  context,
+                                  state,
                                   surah: _activeSurah,
                                   ayah: ayah,
                                 ),
@@ -1848,7 +1914,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                       ? Icons.bookmark_rounded
                                       : Icons.bookmark_border_rounded,
                                   color: isBookmarked
-                                      ? AppColors.gold
+                                      ? bookmarkCategoryColor(
+                                          state
+                                                  .getBookmark(
+                                                    _activeSurah.id,
+                                                    ayah.numberInSurah,
+                                                  )
+                                                  ?.category ??
+                                              BookmarkCategory.wird,
+                                        )
                                       : AppColors.textMuted,
                                   size: 20,
                                 ),
@@ -1902,11 +1976,27 @@ class _ReaderScreenState extends State<ReaderScreen> {
     required bool hideUnrevealed,
   }) {
     final cleanText = _cleanAyahText(surahId, ayah);
-    // Fast path for non-active, unaligned cards: single Text widget instead of 50+ Wrap children
+    final appState = context.read<AppState>();
+    // Fast path for non-active, unaligned cards: single Text/RichText widget instead of 50+ Wrap children
     if (alignment == null && !hideUnrevealed && !isActiveAyah) {
+      final baseStyle = AppTheme.quranTextStyle(fontSize: fontSize);
+      if (appState.tajweedEnabled) {
+        return Text.rich(
+          TextSpan(
+            children: TajweedColorizer.buildSpans(
+              cleanText,
+              riwayah: appState.riwayah,
+              baseStyle: baseStyle,
+              isDark: AppColors.isDark,
+            ),
+          ),
+          textDirection: TextDirection.rtl,
+          textAlign: TextAlign.right,
+        );
+      }
       return Text(
         cleanText,
-        style: AppTheme.quranTextStyle(fontSize: fontSize),
+        style: baseStyle,
       );
     }
 
