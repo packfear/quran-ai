@@ -289,7 +289,7 @@ void main() {
       AppColors.syncBrightness(Brightness.dark);
       expect(AppColors.isDark, isTrue);
 
-      await tester.pumpWidget(QuranAiApp(appState: appState));
+      await tester.pumpWidget(QuranAiApp(appState: appState, showSplash: false));
       await tester.pumpAndSettle();
 
       expect(find.text('Quran AI'), findsOneWidget);
@@ -419,7 +419,7 @@ void main() {
       final appState = AppState(repository: repo);
       await appState.initialize(skipAssetLoad: true);
 
-      await tester.pumpWidget(QuranAiApp(appState: appState));
+      await tester.pumpWidget(QuranAiApp(appState: appState, showSplash: false));
       await tester.pumpAndSettle();
 
       await appState.setThemeMode(ThemeMode.dark);
@@ -459,7 +459,7 @@ void main() {
         assetSizeBytes: 120 * 1024 * 1024,
       );
 
-      await tester.pumpWidget(QuranAiApp(appState: appState));
+      await tester.pumpWidget(QuranAiApp(appState: appState, showSplash: false));
       await tester.pumpAndSettle();
 
       expect(find.byType(AlertDialog), findsOneWidget);
@@ -955,6 +955,34 @@ void main() {
       );
       expect(legacyGoal.resumePosition(legacyNow)?.surahId, 18);
       expect(legacyGoal.resumePosition(legacyNow)?.ayahNumber, 10);
+    });
+
+    testWidgets('SplashScreen displays adaptive Basmala and transitions to MainShell',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final appState = AppState(repository: QuranRepository());
+      await appState.initialize(skipAssetLoad: true);
+      await appState.setThemeMode(ThemeMode.light);
+
+      await tester.pumpWidget(QuranAiApp(appState: appState));
+      await tester.pump();
+
+      final lightScaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(lightScaffold.backgroundColor, const Color(0xFFF6F2E9));
+      final lightImage = tester.widget<Image>(find.byType(Image));
+      expect(lightImage.semanticLabel, 'بسم الله الرحمن الرحيم');
+      expect(lightImage.color, const Color(0xFF1D2621));
+
+      await appState.setThemeMode(ThemeMode.dark);
+      await tester.pump();
+      final darkScaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(darkScaffold.backgroundColor, const Color(0xFF0E1411));
+      final darkImage = tester.widget<Image>(find.byType(Image));
+      expect(darkImage.color, const Color(0xFFF0F2ED));
+
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+      expect(find.text('Quran AI'), findsOneWidget);
     });
   });
 }
