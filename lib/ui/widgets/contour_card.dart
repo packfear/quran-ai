@@ -40,6 +40,7 @@ class ActionModeTile extends StatelessWidget {
   final Color iconColor;
   final Color iconBgColor;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   const ActionModeTile({
     super.key,
@@ -49,6 +50,7 @@ class ActionModeTile extends StatelessWidget {
     required this.iconColor,
     required this.iconBgColor,
     required this.onTap,
+    this.onLongPress,
   });
 
   @override
@@ -58,6 +60,7 @@ class ActionModeTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -83,7 +86,7 @@ class ActionModeTile extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
@@ -92,7 +95,7 @@ class ActionModeTile extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         color: AppColors.textSecondary,
                       ),
@@ -100,7 +103,7 @@ class ActionModeTile extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.chevron_right_rounded,
                 color: AppColors.textMuted,
                 size: 22,

@@ -21,7 +21,7 @@ class JourneyScreen extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
         children: [
-          const Text(
+          Text(
             'رحلتي',
             style: TextStyle(
               fontSize: 28,
@@ -30,7 +30,7 @@ class JourneyScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'قليلٌ دائم خيرٌ من كثيرٍ منقطع',
             style: TextStyle(
               fontSize: 13.5,
@@ -63,7 +63,7 @@ class JourneyScreen extends StatelessWidget {
                           color: AppColors.gold.withValues(alpha: 0.25),
                         ),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.local_fire_department_rounded,
                         color: AppColors.gold,
                         size: 30,
@@ -74,7 +74,7 @@ class JourneyScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'السلسلة الحالية',
                             style: TextStyle(
                               fontSize: 13,
@@ -87,14 +87,14 @@ class JourneyScreen extends StatelessWidget {
                             children: [
                               Text(
                                 '${state.currentStreak}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 34,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.mint,
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              const Text(
+                              Text(
                                 'يوم',
                                 style: TextStyle(
                                   fontSize: 16,
@@ -106,7 +106,7 @@ class JourneyScreen extends StatelessWidget {
                           ),
                           Text(
                             'أفضل سلسلة: ${state.bestStreak}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
                             ),
@@ -144,13 +144,13 @@ class JourneyScreen extends StatelessWidget {
                         strokeWidth: 8,
                         backgroundColor: AppColors.surfaceElevated,
                         valueColor:
-                            const AlwaysStoppedAnimation<Color>(AppColors.mint),
+                            AlwaysStoppedAnimation<Color>(AppColors.mint),
                         strokeCap: StrokeCap.round,
                       ),
                       Center(
                         child: Text(
                           '${state.todayMinutes}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
                             color: AppColors.textPrimary,
@@ -165,7 +165,7 @@ class JourneyScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'هدف اليوم',
                         style: TextStyle(
                           fontSize: 18,
@@ -176,7 +176,7 @@ class JourneyScreen extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         '${state.todayMinutes} / ${state.dailyGoalMinutes} دقيقة',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13.5,
                           color: AppColors.textSecondary,
                         ),
@@ -186,7 +186,7 @@ class JourneyScreen extends StatelessWidget {
                         remainingMinutes > 0
                             ? 'بقي $remainingMinutes دقيقة لإتمام وردك'
                             : 'أتممت هدفك اليومي، بارك الله فيك!',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           color: AppColors.mint,
                           fontWeight: FontWeight.w600,
@@ -215,7 +215,7 @@ class JourneyScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'سجلّ النشاط',
                   style: TextStyle(
                     fontSize: 17,
@@ -224,7 +224,7 @@ class JourneyScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   'آخر 17 أسبوعاً',
                   style: TextStyle(
                     fontSize: 12.5,
@@ -237,7 +237,7 @@ class JourneyScreen extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    const Text(
+                    Text(
                       'أقل',
                       style:
                           TextStyle(fontSize: 11, color: AppColors.textMuted),
@@ -259,7 +259,7 @@ class JourneyScreen extends StatelessWidget {
                         ),
                       ),
                     const SizedBox(width: 6),
-                    const Text(
+                    Text(
                       'أكثر',
                       style:
                           TextStyle(fontSize: 11, color: AppColors.textMuted),
@@ -282,7 +282,7 @@ class JourneyScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'وقت التلاوة',
                   style: TextStyle(
                     fontSize: 17,
@@ -291,7 +291,7 @@ class JourneyScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   'بالدقائق — آخر 7 أيام',
                   style: TextStyle(
                     fontSize: 12.5,
@@ -397,7 +397,7 @@ class _WeekDayCircles extends StatelessWidget {
                 ),
               ),
               child: active
-                  ? const Icon(Icons.check_rounded,
+                  ? Icon(Icons.check_rounded,
                       color: AppColors.textPrimary, size: 18)
                   : null,
             ),
@@ -524,7 +524,7 @@ class _SevenDayBarChart extends StatelessWidget {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
                   gradient: val > 0
-                      ? const LinearGradient(
+                      ? LinearGradient(
                           begin: Alignment.bottomCenter,
                           end: Alignment.topCenter,
                           colors: [AppColors.mint, AppColors.gold],
@@ -589,7 +589,7 @@ class _JourneyMetricCard extends StatelessWidget {
           const SizedBox(height: 14),
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w800,
               color: AppColors.textPrimary,
@@ -598,7 +598,7 @@ class _JourneyMetricCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12.5,
               color: AppColors.textSecondary,
             ),
@@ -635,7 +635,7 @@ class _SmartGoalsSection extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'قوالب سريعة:',
                       style: TextStyle(
                         fontSize: 12,
@@ -818,7 +818,7 @@ class _SmartGoalsSection extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'متابعة الأهداف',
                     style: TextStyle(
                       fontSize: 18,
@@ -830,7 +830,7 @@ class _SmartGoalsSection extends StatelessWidget {
                     totalCount == 0
                         ? 'للحفظ والمراجعة والقراءة'
                         : 'أنجزت $completedCount من $totalCount أهداف (${(overallProgress * 100).round()}%)',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.mint,
                       fontWeight: FontWeight.w600,
@@ -859,7 +859,7 @@ class _SmartGoalsSection extends StatelessWidget {
           ],
           const SizedBox(height: 14),
           if (state.smartGoals.isEmpty)
-            const Text(
+            Text(
               'لا توجد أهداف مخصصة بعد. أضف هدفاً مثل "سورة الكهف كل جمعة".',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             )
@@ -945,7 +945,7 @@ class _SmartGoalsSection extends StatelessWidget {
                                         ),
                                         child: Text(
                                           '🔥 $streak',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w800,
                                             color: AppColors.gold,
@@ -970,7 +970,7 @@ class _SmartGoalsSection extends StatelessWidget {
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           onPressed: () => state.deleteSmartGoal(goal.id),
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.delete_outline_rounded,
                             size: 19,
                             color: AppColors.textMuted,
@@ -997,7 +997,7 @@ class _SmartGoalsSection extends StatelessWidget {
                           const SizedBox(width: 8),
                           Text(
                             '${(progress * 100).round()}%',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textSecondary,

@@ -51,7 +51,7 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'ابحث بعبارة قرآنية لمقارنة المواضع المتشابهة وتثبيت الحفظ:',
               style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
             ),
@@ -60,7 +60,7 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
               controller: _controller,
               onSubmitted: _runSearch,
               onChanged: _runSearch,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'مثال: والذين آمنوا وعملوا الصالحات...',
                 prefixIcon: Icon(Icons.layers_outlined, color: AppColors.mint),
               ),
@@ -68,7 +68,7 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
             const SizedBox(height: 16),
             Expanded(
               child: _results.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
                         'اكتب عبارة أو كلمة قرآنية لعرض الآيات المتشابهة',
                         style: TextStyle(color: AppColors.textSecondary),
@@ -106,7 +106,7 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
                                   children: [
                                     Text(
                                       '${match.surah.name} • الآية ${match.ayah.numberInSurah}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         color: AppColors.mint,
                                         fontWeight: FontWeight.w700,
                                         fontSize: 13,
@@ -114,7 +114,7 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
                                     ),
                                     Text(
                                       'تطابق $pct%',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         color: AppColors.gold,
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,

@@ -17,7 +17,73 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
+          Text(
+            'المظهر والرؤية',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.mint,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RadioListTile<ThemeMode>(
+                  contentPadding: EdgeInsets.zero,
+                  value: ThemeMode.system,
+                  groupValue: state.themeMode,
+                  activeColor: AppColors.mint,
+                  title: const Text('حسب النظام'),
+                  subtitle: const Text(
+                    'يتبدل تلقائياً بين النهار والليل حسب إعدادات الهاتف.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) state.setThemeMode(v);
+                  },
+                ),
+                RadioListTile<ThemeMode>(
+                  contentPadding: EdgeInsets.zero,
+                  value: ThemeMode.light,
+                  groupValue: state.themeMode,
+                  activeColor: AppColors.mint,
+                  title: const Text('الرؤية النهارية (ورقي مريح للعين)'),
+                  subtitle: const Text(
+                    'ألوان ورقية دافئة بدون توهج قاسٍ للقراءة نهاراً.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) state.setThemeMode(v);
+                  },
+                ),
+                RadioListTile<ThemeMode>(
+                  contentPadding: EdgeInsets.zero,
+                  value: ThemeMode.dark,
+                  groupValue: state.themeMode,
+                  activeColor: AppColors.mint,
+                  title: const Text('الرؤية الليلية (داكن هادئ)'),
+                  subtitle: const Text(
+                    'خلفية داكنة مريحة للعين في الإضاءة الخافتة.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) state.setThemeMode(v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+
+          Text(
             'الرواية والقراءة',
             style: TextStyle(
               fontSize: 16,
@@ -69,7 +135,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 22),
 
-          const Text(
+          Text(
             'اختيار محرك التسميع',
             style: TextStyle(
               fontSize: 16,
@@ -236,7 +302,7 @@ class SettingsScreen extends StatelessWidget {
                                         TarteelModelVariant.tiny
                                     ? 'أسرع بـ 3× على الهاتف — حمّله مرة واحدة'
                                     : 'حمّله مرة واحدة لتشغيل محرك ترتيل',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
                             ),
@@ -256,7 +322,7 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     'جاري التحميل... ${(state.whisperDownloadProgress * 100).round()}%',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.mint,
                     ),
@@ -266,7 +332,7 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     state.whisperError!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.error,
                     ),
@@ -301,7 +367,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 22),
 
-          const Text(
+          Text(
             'تفضيلات القراءة والورد اليومي',
             style: TextStyle(
               fontSize: 16,
@@ -346,7 +412,7 @@ class SettingsScreen extends StatelessWidget {
                   activeColor: AppColors.mint,
                   onChanged: (v) => state.updateSettings(fontSize: v),
                 ),
-                const Divider(color: AppColors.border, height: 24),
+                Divider(color: AppColors.border, height: 24),
                 const Text(
                   'نمط عرض المصحف',
                   style: TextStyle(fontWeight: FontWeight.w700),
@@ -386,7 +452,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 22),
 
-          const Text(
+          Text(
             'تحديثات التطبيق',
             style: TextStyle(
               fontSize: 16,
@@ -460,7 +526,7 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     child: Text(
                       state.availableUpdate!.releaseNotes,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
                       ),
@@ -479,7 +545,7 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     'جاري تحميل التحديث... ${(state.updateDownloadProgress * 100).round()}%',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.mint,
                     ),
@@ -489,7 +555,7 @@ class SettingsScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     state.updateError!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.error,
                     ),
@@ -520,7 +586,7 @@ class SettingsScreen extends StatelessWidget {
                           ? null
                           : () => state.checkForUpdates(silent: false),
                       icon: state.isCheckingUpdate
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 16,
                               height: 16,
                               child: CircularProgressIndicator(
@@ -621,7 +687,7 @@ class _GroqApiKeyCardState extends State<_GroqApiKeyCard> {
                       hasKey
                           ? 'مفعّل — يمكنك الحصول على مفتاح مجاني من console.groq.com'
                           : 'أنشئ مفتاحاً مجانياً بدون بطاقة من console.groq.com',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
                       ),

@@ -16,7 +16,7 @@ class ReviewScreen extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
         children: [
-          const Text(
+          Text(
             'المراجعة',
             style: TextStyle(
               fontSize: 28,
@@ -25,7 +25,7 @@ class ReviewScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'أخطاؤك محفوظة هنا لتتدرب عليها',
             style: TextStyle(
               fontSize: 13.5,
@@ -77,14 +77,14 @@ class ReviewScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: AppColors.border),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.check_circle_outline_rounded,
                       color: AppColors.mint,
                       size: 34,
                     ),
                   ),
                   const SizedBox(height: 20),
-                  const Text(
+                  Text(
                     'لا توجد أخطاء بعد',
                     style: TextStyle(
                       fontSize: 20,
@@ -93,7 +93,7 @@ class ReviewScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  const Text(
+                  Text(
                     'سمّع وردك بالضغط على زر الميكروفون، وستُحفظ هنا الكلمات الخاطئة والمنسية تلقائياً.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -163,7 +163,7 @@ class ReviewScreen extends StatelessWidget {
                       children: [
                         Text(
                           '${m.surahName} • الآية ${m.ayahNumber}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textSecondary,
@@ -198,7 +198,7 @@ class ReviewScreen extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         'ما تم سماعه: ${m.spokenWord}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           color: AppColors.textSecondary,
                         ),
@@ -278,7 +278,7 @@ class _ReviewCountCard extends StatelessWidget {
           Text(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               color: AppColors.textSecondary,
               fontWeight: FontWeight.w600,

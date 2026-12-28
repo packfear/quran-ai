@@ -60,7 +60,7 @@ class _MushafScreenState extends State<MushafScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'المصحف',
                   style: TextStyle(
                     fontSize: 28,
@@ -71,7 +71,7 @@ class _MushafScreenState extends State<MushafScreen> {
                 const SizedBox(height: 2),
                 Text(
                   'مصحف المدينة • برواية ${state.riwayah.label}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     color: AppColors.textSecondary,
                   ),
@@ -84,7 +84,7 @@ class _MushafScreenState extends State<MushafScreen> {
                   onChanged: (v) => setState(() => _query = v),
                   decoration: InputDecoration(
                     hintText: 'ابحث عن سورة أو آية أو كلمة...',
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       Icons.search_rounded,
                       color: AppColors.textMuted,
                     ),
@@ -101,7 +101,7 @@ class _MushafScreenState extends State<MushafScreen> {
                           ),
                         IconButton(
                           onPressed: () => _openVoiceSearch(context),
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.mic_rounded,
                             color: AppColors.mint,
                             size: 22,
@@ -118,7 +118,7 @@ class _MushafScreenState extends State<MushafScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Row(
+                    Row(
                       children: [
                         Icon(
                           Icons.menu_book_rounded,
@@ -138,7 +138,7 @@ class _MushafScreenState extends State<MushafScreen> {
                     ),
                     Text(
                       'آخر ${state.recentReads.length} آيات',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         color: AppColors.textSecondary,
                       ),
@@ -208,7 +208,7 @@ class _MushafScreenState extends State<MushafScreen> {
                                   item.surahName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.textPrimary,
@@ -235,22 +235,7 @@ class _MushafScreenState extends State<MushafScreen> {
                     },
                   ),
                 ),
-                const SizedBox(height: 10),
-
-                // Full-width Recitations Card below Recent Reads
-                SizedBox(
-                  width: double.infinity,
-                  child: _QuickShortcutCard(
-                    title: 'التلاوات',
-                    subtitle:
-                        '${state.availableReciters.length} قرّاء • ${state.currentReciter.nameAr}',
-                    icon: Icons.headphones_outlined,
-                    iconColor: AppColors.gold,
-                    iconBg: AppColors.goldDim,
-                    onTap: () => _showRecitersSheet(context, state),
-                  ),
-                ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
 
                 // Segmented Control: السور | الأجزاء | العلامات
                 Container(
@@ -292,7 +277,7 @@ class _MushafScreenState extends State<MushafScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     children: [
                       if (filteredSurahs.isNotEmpty) ...[
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
                           child: Text(
                             'السور المطابقة',
@@ -314,7 +299,7 @@ class _MushafScreenState extends State<MushafScreen> {
                           ),
                         ),
                       ],
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.symmetric(vertical: 8),
                         child: Text(
                           'آيات مطابقة',
@@ -339,7 +324,7 @@ class _MushafScreenState extends State<MushafScreen> {
                           ),
                           subtitle: Text(
                             '${hit.surah.name} • الآية ${hit.ayah.numberInSurah}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 12.5,
                             ),
@@ -360,7 +345,7 @@ class _MushafScreenState extends State<MushafScreen> {
                     ? ListView.separated(
                         padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
                         itemCount: filteredSurahs.length,
-                        separatorBuilder: (_, _) => const Divider(
+                        separatorBuilder: (_, _) => Divider(
                           color: AppColors.border,
                           height: 1,
                         ),
@@ -397,7 +382,7 @@ class _MushafScreenState extends State<MushafScreen> {
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
       itemCount: juzStarts.length,
       separatorBuilder: (_, _) =>
-          const Divider(color: AppColors.border, height: 1),
+          Divider(color: AppColors.border, height: 1),
       itemBuilder: (context, index) {
         final item = juzStarts[index];
         return ListTile(
@@ -412,7 +397,7 @@ class _MushafScreenState extends State<MushafScreen> {
             alignment: Alignment.center,
             child: Text(
               '${item.ayah.juz}',
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.mint,
                 fontWeight: FontWeight.w800,
               ),
@@ -424,14 +409,14 @@ class _MushafScreenState extends State<MushafScreen> {
           ),
           subtitle: Text(
             'يبدأ من ${item.surah.name} • الآية ${item.ayah.numberInSurah}',
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textSecondary,
               fontSize: 12.5,
             ),
           ),
           trailing: Text(
             'ص ${item.ayah.page}',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
           ),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
@@ -448,7 +433,7 @@ class _MushafScreenState extends State<MushafScreen> {
 
   Widget _buildBookmarksList(BuildContext context, AppState state) {
     if (state.bookmarks.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(32),
           child: Column(
@@ -477,7 +462,7 @@ class _MushafScreenState extends State<MushafScreen> {
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
       itemCount: state.bookmarks.length,
       separatorBuilder: (_, _) =>
-          const Divider(color: AppColors.border, height: 1),
+          Divider(color: AppColors.border, height: 1),
       itemBuilder: (context, index) {
         final bm = state.bookmarks[index];
         final surah = state.repository.getSurah(bm.surahId);
@@ -490,7 +475,7 @@ class _MushafScreenState extends State<MushafScreen> {
               color: AppColors.goldDim,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.bookmark_rounded, color: AppColors.gold),
+            child: Icon(Icons.bookmark_rounded, color: AppColors.gold),
           ),
           title: Text(
             bm.surahName,
@@ -498,7 +483,7 @@ class _MushafScreenState extends State<MushafScreen> {
           ),
           subtitle: Text(
             'الآية ${bm.ayahNumber} • الصفحة ${bm.page}',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
           ),
           onTap: surah == null
               ? null
@@ -510,51 +495,6 @@ class _MushafScreenState extends State<MushafScreen> {
                       ),
                     ),
                   ),
-        );
-      },
-    );
-  }
-
-  void _showRecitersSheet(BuildContext context, AppState state) {
-    final reciters = state.availableReciters;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text(
-              'اختر القارئ المفضل (${state.riwayah.label})',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 12),
-            ...reciters.map((r) {
-              final selected = r.id == state.selectedReciterId;
-              return ListTile(
-                leading: Icon(
-                  selected ? Icons.check_circle_rounded : Icons.headphones,
-                  color: selected ? AppColors.mint : AppColors.gold,
-                ),
-                title: Text(
-                  r.nameAr,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  '${r.nameEn} • ${r.style}',
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.textSecondary),
-                ),
-                onTap: () {
-                  state.setReciter(r.id);
-                  Navigator.pop(ctx);
-                },
-              );
-            }),
-          ],
         );
       },
     );
@@ -619,7 +559,7 @@ class _QuickShortcutCard extends StatelessWidget {
                       subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         color: AppColors.textSecondary,
                       ),
@@ -698,7 +638,7 @@ class _SurahListTile extends StatelessWidget {
               alignment: Alignment.center,
               child: Text(
                 '${surah.id}',
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.mint,
                   fontWeight: FontWeight.w800,
                   fontSize: 14,
@@ -712,7 +652,7 @@ class _SurahListTile extends StatelessWidget {
                 children: [
                   Text(
                     surah.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
                       color: AppColors.textPrimary,
@@ -721,7 +661,7 @@ class _SurahListTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '${surah.typeArabic} • ${surah.ayahs.length} آية',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
                       color: AppColors.textSecondary,
                     ),
@@ -734,7 +674,7 @@ class _SurahListTile extends StatelessWidget {
               children: [
                 Text(
                   surah.englishName,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     color: AppColors.mint,
                     fontWeight: FontWeight.w600,
@@ -743,7 +683,7 @@ class _SurahListTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   'ص ${surah.startPage}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
                   ),
@@ -928,7 +868,7 @@ class _VoiceSearchSheetState extends State<_VoiceSearchSheet> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
+                  Row(
                     children: [
                       Icon(Icons.graphic_eq_rounded, color: AppColors.mint),
                       SizedBox(width: 8),
@@ -967,7 +907,7 @@ class _VoiceSearchSheetState extends State<_VoiceSearchSheet> {
               const SizedBox(height: 10),
               Text(
                 _status,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   color: AppColors.mint,
                   fontWeight: FontWeight.w700,
@@ -978,7 +918,7 @@ class _VoiceSearchSheetState extends State<_VoiceSearchSheet> {
                 Text(
                   '"$_recognized"',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     color: AppColors.textSecondary,
                   ),
@@ -987,7 +927,7 @@ class _VoiceSearchSheetState extends State<_VoiceSearchSheet> {
               const SizedBox(height: 14),
               Expanded(
                 child: _matches.isEmpty
-                    ? const Center(
+                    ? Center(
                         child: Text(
                           'اقرأ بضع كلمات من أي آية وسأعثر عليها فوراً بإذن الله',
                           textAlign: TextAlign.center,
@@ -1029,7 +969,7 @@ class _VoiceSearchSheetState extends State<_VoiceSearchSheet> {
                                     children: [
                                       Text(
                                         '${hit.surah.name} • الآية ${hit.ayah.numberInSurah}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           color: AppColors.mint,
                                           fontWeight: FontWeight.w700,
                                           fontSize: 13,
@@ -1037,7 +977,7 @@ class _VoiceSearchSheetState extends State<_VoiceSearchSheet> {
                                       ),
                                       Text(
                                         'ص ${hit.ayah.page}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           color: AppColors.gold,
                                           fontSize: 12,
                                         ),

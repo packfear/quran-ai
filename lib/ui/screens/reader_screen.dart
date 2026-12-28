@@ -13,6 +13,7 @@ import 'package:quran_ai/data/services/audio_player_service.dart';
 import 'package:quran_ai/data/services/groq_whisper_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/widgets/reciters_sheet.dart';
 
 enum ReaderMode { read, reciteAi, hideMemorize, listen }
 
@@ -767,7 +768,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'جرّب تلاوة آيتين متتاليتين أو احذف/بدّل كلمة لاختبار التلوين الأصفر والأحمر:',
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
             ),
@@ -877,6 +878,75 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         }
                       });
                     },
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'الرؤية',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(
+                            child: Text('نهاري', style: TextStyle(fontSize: 12)),
+                          ),
+                          selected: watched.themeMode == ThemeMode.light,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            color: watched.themeMode == ThemeMode.light
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onSelected: (_) {
+                            state.setThemeMode(ThemeMode.light);
+                            setModalState(() {});
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(
+                            child: Text('ليلي', style: TextStyle(fontSize: 12)),
+                          ),
+                          selected: watched.themeMode == ThemeMode.dark,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            color: watched.themeMode == ThemeMode.dark
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onSelected: (_) {
+                            state.setThemeMode(ThemeMode.dark);
+                            setModalState(() {});
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(
+                            child: Text('النظام', style: TextStyle(fontSize: 12)),
+                          ),
+                          selected: watched.themeMode == ThemeMode.system,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            color: watched.themeMode == ThemeMode.system
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onSelected: (_) {
+                            state.setThemeMode(ThemeMode.system);
+                            setModalState(() {});
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   const Text(
@@ -1013,7 +1083,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       ),
                       Text(
                         '${currentFontSize.round()}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.mint,
                           fontWeight: FontWeight.w800,
                         ),
@@ -1057,7 +1127,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             Text(_activeSurah.name),
             Text(
               'الجزء ${activeAyah.juz} • الصفحة $_currentPageNumber',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 color: AppColors.textSecondary,
                 fontWeight: FontWeight.normal,
@@ -1214,7 +1284,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         final items = state.repository.getAyahsForPage(pageNumber);
 
         if (items.isEmpty) {
-          return const Center(
+          return Center(
             child: Text(
               'لا توجد آيات في هذه الصفحة',
               style: TextStyle(color: AppColors.textSecondary),
@@ -1459,7 +1529,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         _aiSourceStatus,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           color: AppColors.mint,
                           fontWeight: FontWeight.w600,
@@ -1485,6 +1555,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         : Icons.play_arrow_rounded,
                     label: _isPlayingAudio ? 'إيقاف' : 'استماع',
                     active: _isPlayingAudio,
+                    onLongPress: () => showRecitersBottomSheet(context, state),
                     onTap: () {
                       if (_isPlayingAudio) {
                         _audioService.pause();
@@ -1584,6 +1655,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 label: 'استماع',
                 icon: Icons.headphones_rounded,
                 selected: _mode == ReaderMode.listen,
+                onLongPress: () => showRecitersBottomSheet(context, state),
                 onTap: () => setState(() => _mode = ReaderMode.listen),
               ),
             ],
@@ -1648,7 +1720,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                             ),
                             child: Text(
                               'الآية ${ayah.numberInSurah}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 color: AppColors.mint,
                                 fontWeight: FontWeight.w700,
@@ -1683,7 +1755,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                     startAyahIndex: index,
                                   );
                                 },
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.play_circle_outline_rounded,
                                   color: AppColors.gold,
                                   size: 22,
@@ -1815,7 +1887,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (_mode == ReaderMode.listen) {
       return Container(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.surface,
           border: Border(top: BorderSide(color: AppColors.border)),
         ),
@@ -1835,7 +1907,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   ),
                   Text(
                     'الآية ${_activeAyahIndex + 1} من ${_activeSurah.ayahs.length}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
                     ),
@@ -1874,7 +1946,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
@@ -1887,7 +1959,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               children: [
                 Text(
                   _aiSourceStatus,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: AppColors.mint,
                     fontWeight: FontWeight.w700,
@@ -1900,7 +1972,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       : 'اضغط على الميكروفون وابدأ التلاوة من الآية ${_activeAyahIndex + 1}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     color: AppColors.textSecondary,
                   ),
@@ -1960,7 +2032,7 @@ class _SurahHeaderBanner extends StatelessWidget {
         children: [
           Text(
             surah.typeArabic,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.mint,
               fontSize: 13.5,
               fontWeight: FontWeight.w700,
@@ -1968,7 +2040,7 @@ class _SurahHeaderBanner extends StatelessWidget {
           ),
           Text(
             surah.name,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textPrimary,
               fontSize: 20,
               fontWeight: FontWeight.w800,
@@ -1976,7 +2048,7 @@ class _SurahHeaderBanner extends StatelessWidget {
           ),
           Text(
             '${surah.ayahs.length} آية',
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.gold,
               fontSize: 13.5,
               fontWeight: FontWeight.w700,
@@ -2003,7 +2075,7 @@ class _PageDividerBanner extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
-          const Expanded(child: Divider(color: AppColors.border)),
+          Expanded(child: Divider(color: AppColors.border)),
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 10),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -2014,14 +2086,14 @@ class _PageDividerBanner extends StatelessWidget {
             ),
             child: Text(
               'الصفحة $pageNumber • الجزء $juzNumber',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 color: AppColors.mint,
                 fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          const Expanded(child: Divider(color: AppColors.border)),
+          Expanded(child: Divider(color: AppColors.border)),
         ],
       ),
     );
@@ -2033,12 +2105,14 @@ class _PaperBarAction extends StatelessWidget {
   final String label;
   final bool active;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   const _PaperBarAction({
     required this.icon,
     required this.label,
     required this.active,
     required this.onTap,
+    this.onLongPress,
   });
 
   @override
@@ -2046,6 +2120,7 @@ class _PaperBarAction extends StatelessWidget {
     final color = active ? AppColors.mint : AppColors.textSecondary;
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(14),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2120,7 +2195,7 @@ class _MushafOptionTile extends StatelessWidget {
                   ),
                   Text(
                     subtitle,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
                     ),
@@ -2129,7 +2204,7 @@ class _MushafOptionTile extends StatelessWidget {
               ),
             ),
             if (selected)
-              const Icon(Icons.check_circle_rounded, color: AppColors.mint),
+              Icon(Icons.check_circle_rounded, color: AppColors.mint),
           ],
         ),
       ),
@@ -2142,17 +2217,19 @@ class _ModeChip extends StatelessWidget {
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   const _ModeChip({
     required this.label,
     required this.icon,
     required this.selected,
     required this.onTap,
+    this.onLongPress,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
+    final chip = ChoiceChip(
       label: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -2177,6 +2254,11 @@ class _ModeChip extends StatelessWidget {
       side: BorderSide(
         color: selected ? AppColors.mint : AppColors.border,
       ),
+    );
+    if (onLongPress == null) return chip;
+    return GestureDetector(
+      onLongPress: onLongPress,
+      child: chip,
     );
   }
 }
@@ -2225,7 +2307,7 @@ class _LiveListeningBar extends StatelessWidget {
                 child: Container(
                   width: 32,
                   height: 32,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: AppColors.mint,
                   ),
@@ -2239,7 +2321,7 @@ class _LiveListeningBar extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'أستمع إليك...',
                       style: TextStyle(
                         fontSize: 15.5,
@@ -2254,7 +2336,7 @@ class _LiveListeningBar extends StatelessWidget {
                           : 'اقرأ الآن وسأتابع كلماتك...',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         color: AppColors.textSecondary,
                       ),
@@ -2292,11 +2374,11 @@ class _LiveListeningBar extends StatelessWidget {
                 child: Container(
                   width: 48,
                   height: 48,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: AppColors.ctaLight,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.stop_rounded,
                     color: AppColors.background,
                     size: 24,

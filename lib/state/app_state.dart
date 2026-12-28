@@ -69,6 +69,7 @@ class AppState extends ChangeNotifier {
   RecitationEngine recitationEngine = RecitationEngine.tarteelWhisper;
   TarteelModelVariant tarteelModelVariant = TarteelModelVariant.tiny;
   String groqApiKey = '';
+  ThemeMode themeMode = ThemeMode.system;
 
   // Mistakes, Bookmarks, Smart Goals & Recent Reads
   List<MistakeRecord> mistakes = [];
@@ -162,6 +163,8 @@ class AppState extends ChangeNotifier {
     tarteelModelVariant = TarteelModelVariant
         .values[variantIdx.clamp(0, TarteelModelVariant.values.length - 1)];
     groqApiKey = prefs.getString('groqApiKey') ?? '';
+    final themeIdx = prefs.getInt('themeMode') ?? ThemeMode.system.index;
+    themeMode = ThemeMode.values[themeIdx.clamp(0, ThemeMode.values.length - 1)];
 
     final activityStr = prefs.getString('dailyActivityMinutes');
     if (activityStr != null) {
@@ -491,6 +494,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('riwayah', newRiwayah.index);
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    themeMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('themeMode', mode.index);
   }
 
   int completedGoalsCount([DateTime? now]) {

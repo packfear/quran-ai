@@ -6,6 +6,7 @@ import 'package:quran_ai/ui/screens/mutashabihat_screen.dart';
 import 'package:quran_ai/ui/screens/reader_screen.dart';
 import 'package:quran_ai/ui/screens/settings_screen.dart';
 import 'package:quran_ai/ui/widgets/contour_card.dart';
+import 'package:quran_ai/ui/widgets/reciters_sheet.dart';
 
 class HomeScreen extends StatelessWidget {
   final void Function(int tabIndex) onNavigateTab;
@@ -32,14 +33,14 @@ class HomeScreen extends StatelessWidget {
                   color: AppColors.heroEmerald,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.menu_book_rounded,
                   color: AppColors.textPrimary,
                   size: 24,
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -82,7 +83,7 @@ class HomeScreen extends StatelessWidget {
           // Date & Hero Greeting
           Text(
             _arabicDateLabel(),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               color: AppColors.gold,
               fontWeight: FontWeight.w600,
@@ -90,7 +91,7 @@ class HomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           RichText(
-            text: const TextSpan(
+            text: TextSpan(
               style: TextStyle(
                 fontSize: 30,
                 fontWeight: FontWeight.w800,
@@ -110,7 +111,7 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'رفيق ذكي يتابع تلاوتك كلمةً كلمة، ويُنبّهك إلى أخطائك.',
             style: TextStyle(
               fontSize: 14,
@@ -123,13 +124,13 @@ class HomeScreen extends StatelessWidget {
               Container(
                 width: 8,
                 height: 8,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.mint,
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 8),
-              const Text(
+              Text(
                 'الذكاء الاصطناعي جاهز • يعمل دون إنترنت',
                 style: TextStyle(
                   fontSize: 12.5,
@@ -173,7 +174,7 @@ class HomeScreen extends StatelessWidget {
                               color: AppColors.mint.withValues(alpha: 0.25),
                             ),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(Icons.circle, size: 7, color: AppColors.mint),
@@ -189,7 +190,7 @@ class HomeScreen extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const Icon(
+                        Icon(
                           Icons.menu_book_outlined,
                           color: AppColors.textPrimary,
                           size: 24,
@@ -197,7 +198,7 @@ class HomeScreen extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 22),
-                    const Text(
+                    Text(
                       'تابع من حيث توقفت',
                       style: TextStyle(
                         fontSize: 13.5,
@@ -207,7 +208,7 @@ class HomeScreen extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       surahName,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textPrimary,
@@ -216,7 +217,7 @@ class HomeScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       'من الآية ${state.lastAyahNumber} • الصفحة ${state.lastPage} • ${state.riwayah.label}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         color: AppColors.textSecondary,
                       ),
@@ -278,7 +279,7 @@ class HomeScreen extends StatelessWidget {
             const SizedBox(height: 6),
 
           // Progress Section
-          const Row(
+          Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
@@ -327,7 +328,7 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 26),
 
           // How would you like to start?
-          const Text(
+          Text(
             'كيف تحب أن تبدأ؟',
             style: TextStyle(
               fontSize: 20,
@@ -380,10 +381,12 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 10),
           ActionModeTile(
             title: 'استمع إلى القرّاء',
-            subtitle: '${state.availableReciters.length} قرّاء بتلاوة متصلة',
+            subtitle:
+                '${state.availableReciters.length} قرّاء • اضغط مطولاً للاختيار',
             icon: Icons.headphones_outlined,
             iconColor: AppColors.gold,
             iconBgColor: AppColors.goldDim,
+            onLongPress: () => showRecitersBottomSheet(context, state),
             onTap: () {
               if (lastSurah != null) {
                 Navigator.of(context).push(
@@ -501,7 +504,7 @@ class _HomeStatCard extends StatelessWidget {
             children: [
               Text(
                 value,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.w800,
                   color: AppColors.textPrimary,
@@ -510,7 +513,7 @@ class _HomeStatCard extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 unit,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15,
                   color: AppColors.textSecondary,
                   fontWeight: FontWeight.w600,
@@ -521,7 +524,7 @@ class _HomeStatCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               color: AppColors.textSecondary,
             ),
@@ -567,13 +570,13 @@ class _HomeGoalTrackingCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.track_changes_rounded,
                     color: AppColors.mint,
                     size: 20,
                   ),
                   const SizedBox(width: 8),
-                  const Text(
+                  Text(
                     'متابعة الأهداف',
                     style: TextStyle(
                       fontSize: 15,
@@ -592,7 +595,7 @@ class _HomeGoalTrackingCard extends StatelessWidget {
                 ),
                 child: Text(
                   '$completed/$total مكتمل',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.mint,
                     fontWeight: FontWeight.w700,
                     fontSize: 12.5,
@@ -621,7 +624,7 @@ class _HomeGoalTrackingCard extends StatelessWidget {
                       : '${nextGoal.title} (${nextGoal.currentProgressCount(now)}/${nextGoal.targetAyahCount} آية)',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     color: AppColors.textSecondary,
                   ),
@@ -647,7 +650,7 @@ class _HomeGoalTrackingCard extends StatelessWidget {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text(
+                  child: Text(
                     'تابع',
                     style: TextStyle(
                       color: AppColors.gold,

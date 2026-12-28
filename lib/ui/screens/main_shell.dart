@@ -39,7 +39,7 @@ class _MainShellState extends State<MainShell> {
             backgroundColor: AppColors.surface,
             title: Row(
               children: [
-                const Icon(Icons.system_update_rounded, color: AppColors.mint),
+                Icon(Icons.system_update_rounded, color: AppColors.mint),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text('تحديث جديد متاح (v${update.displayVersion})'),
@@ -52,7 +52,7 @@ class _MainShellState extends State<MainShell> {
               children: [
                 Text(
                   'الإصدار الحالي: v${watched.currentAppVersion}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     color: AppColors.textSecondary,
                   ),
@@ -81,14 +81,14 @@ class _MainShellState extends State<MainShell> {
                   const SizedBox(height: 6),
                   Text(
                     'جاري التحميل... ${(watched.updateDownloadProgress * 100).round()}%',
-                    style: const TextStyle(fontSize: 12, color: AppColors.mint),
+                    style: TextStyle(fontSize: 12, color: AppColors.mint),
                   ),
                 ],
                 if (watched.updateError != null) ...[
                   const SizedBox(height: 8),
                   Text(
                     watched.updateError!,
-                    style: const TextStyle(fontSize: 12, color: AppColors.error),
+                    style: TextStyle(fontSize: 12, color: AppColors.error),
                   ),
                 ],
               ],
@@ -143,7 +143,7 @@ class _MainShellState extends State<MainShell> {
         children: pages,
       ),
       bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.surface,
           border: Border(top: BorderSide(color: AppColors.border)),
         ),

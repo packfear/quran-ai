@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
@@ -270,6 +272,16 @@ void main() {
       expect(TarteelModelVariant.base.sizeLabel, '81 MB');
       await appState.setRecitationEngine(RecitationEngine.localSpeech);
       expect(appState.recitationEngine, RecitationEngine.localSpeech);
+
+      expect(appState.themeMode, ThemeMode.system);
+      await appState.setThemeMode(ThemeMode.light);
+      expect(appState.themeMode, ThemeMode.light);
+      AppColors.syncBrightness(Brightness.light);
+      expect(AppColors.isDark, isFalse);
+      await appState.setThemeMode(ThemeMode.dark);
+      expect(appState.themeMode, ThemeMode.dark);
+      AppColors.syncBrightness(Brightness.dark);
+      expect(AppColors.isDark, isTrue);
 
       await tester.pumpWidget(QuranAiApp(appState: appState));
       await tester.pumpAndSettle();
