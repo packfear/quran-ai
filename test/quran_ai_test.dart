@@ -802,6 +802,58 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('AppUpdateService.parseGitHubReleaseJson selects APK and compares versions', () {
+      final releasePayload = {
+        'tag_name': 'v1.0.19+20',
+        'draft': false,
+        'body': 'Smart reminders and Tajweed coloring',
+        'assets': [
+          {
+            'name': 'checksums.txt',
+            'browser_download_url': 'https://example.com/checksums.txt',
+            'size': 120,
+          },
+          {
+            'name': 'quran-ai-release.apk',
+            'browser_download_url':
+                'https://github.com/packfear/quran-ai/releases/download/v1.0.19+20/quran-ai-release.apk',
+            'size': 52428800,
+          },
+        ],
+      };
+
+      final newer = AppUpdateService.parseGitHubReleaseJson(
+        releasePayload,
+        currentVersionRaw: '1.0.18+19',
+      );
+      expect(newer, isNotNull);
+      expect(newer!.tagName, 'v1.0.19+20');
+      expect(newer.displayVersion, '1.0.19+20');
+      expect(newer.assetSizeBytes, 52428800);
+      expect(newer.releaseNotes, 'Smart reminders and Tajweed coloring');
+      expect(newer.downloadUrl, contains('quran-ai-release.apk'));
+
+      expect(
+        AppUpdateService.parseGitHubReleaseJson(
+          releasePayload,
+          currentVersionRaw: '1.0.19+20',
+        ),
+        isNull,
+      );
+
+      expect(
+        AppUpdateService.parseGitHubReleaseJson(
+          {
+            'tag_name': 'v2.0.0+1',
+            'draft': false,
+            'assets': const [],
+          },
+          currentVersionRaw: '1.0.18+19',
+        ),
+        isNull,
+      );
+    });
   });
 }
 

@@ -34,6 +34,11 @@ class AppUpdateInfo {
 }
 
 class AppUpdateService {
+  static const String githubOwner = 'packfear';
+  static const String githubRepo = 'quran-ai';
+  static const String githubLatestReleaseUrl =
+      'https://api.github.com/repos/$githubOwner/$githubRepo/releases/latest';
+
   static const String driveFolderId = '1MPIr4BP2V2eN1uSl1So8_T2RniMslHHI';
   static const String driveManifestFileId = '1NAH-nD48Xdo3h153numyF0o8iDryurWJ';
   static const String driveApkFileId = '1deodAUX85VzeEtlwEItaZyp1zhJMum82';
@@ -42,6 +47,11 @@ class AppUpdateService {
       'https://drive.google.com/uc?export=download&id=$driveManifestFileId';
   static const String defaultDriveApkUrl =
       'https://drive.usercontent.google.com/download?id=$driveApkFileId&export=download&confirm=t';
+
+  static const Map<String, String> _githubHeaders = {
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'quran-ai-android',
+  };
 
   final http.Client _client;
 
@@ -55,7 +65,7 @@ class AppUpdateService {
       }
       return info.version;
     } catch (_) {
-      return '1.0.4+5';
+      return '1.0.19+20';
     }
   }
 
@@ -87,15 +97,51 @@ class AppUpdateService {
     return latest.build > current.build;
   }
 
-  /// Parses Google Drive `update.json` manifest:
-  /// {
-  ///   "version": "1.0.4",
-  ///   "buildNumber": 5,
-  ///   "tagName": "v1.0.4+5",
-  ///   "apkUrl": "https://drive.usercontent.google.com/download?id=...&export=download&confirm=t",
-  ///   "releaseNotes": "...",
-  ///   "sizeBytes": 126645796
-  /// }
+  /// Parses GitHub Releases `/releases/latest` payload.
+  static AppUpdateInfo? parseGitHubReleaseJson(
+    Map<String, dynamic> json, {
+    required String currentVersionRaw,
+  }) {
+    if (json['draft'] == true) return null;
+    final tagName = (json['tag_name'] as String?)?.trim() ?? '';
+    if (tagName.isEmpty) return null;
+
+    if (!isNewerVersion(latestRaw: tagName, currentRaw: currentVersionRaw)) {
+      return null;
+    }
+
+    final assetsRaw = json['assets'];
+    if (assetsRaw is! List) return null;
+
+    Map<String, dynamic>? selectedAsset;
+    for (final item in assetsRaw) {
+      if (item is! Map<String, dynamic>) continue;
+      final name = ((item['name'] as String?) ?? '').toLowerCase();
+      if (!name.endsWith('.apk')) continue;
+      if (name == 'quran-ai-release.apk') {
+        selectedAsset = item;
+        break;
+      }
+      selectedAsset ??= item;
+    }
+
+    if (selectedAsset == null) return null;
+    final downloadUrl =
+        (selectedAsset['browser_download_url'] as String?)?.trim() ?? '';
+    if (downloadUrl.isEmpty) return null;
+
+    final parsed = parseVersion(tagName);
+    return AppUpdateInfo(
+      tagName: tagName,
+      latestVersion: '${parsed.major}.${parsed.minor}.${parsed.patch}',
+      latestBuildNumber: parsed.build,
+      downloadUrl: downloadUrl,
+      releaseNotes: ((json['body'] as String?) ?? '').trim(),
+      assetSizeBytes: (selectedAsset['size'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// Parses Google Drive `update.json` manifest (kept for compatibility).
   static AppUpdateInfo? parseDriveManifestJson(
     Map<String, dynamic> json, {
     required String currentVersionRaw,
@@ -134,11 +180,16 @@ class AppUpdateService {
     final currentVersion =
         overrideCurrentVersion ?? await getCurrentVersionLabel();
     final response = await _client
-        .get(Uri.parse(driveManifestUrl))
+        .get(Uri.parse(githubLatestReleaseUrl), headers: _githubHeaders)
         .timeout(const Duration(seconds: 15));
 
     if (response.statusCode == 404) {
       return null;
+    }
+    if (response.statusCode == 403) {
+      throw Exception(
+        'تم تجاوز حد طلبات GitHub مؤقتاً. يرجى المحاولة بعد قليل.',
+      );
     }
     if (response.statusCode != 200) {
       throw Exception('فشل التحقق من التحديثات (${response.statusCode})');
@@ -146,11 +197,11 @@ class AppUpdateService {
 
     final body = utf8.decode(response.bodyBytes).trim();
     if (body.isEmpty || body.startsWith('<')) {
-      throw Exception('تعذّر قراءة ملف التحديث من Google Drive');
+      throw Exception('تعذّر قراءة بيانات الإصدار من GitHub');
     }
 
     final decoded = jsonDecode(body) as Map<String, dynamic>;
-    return parseDriveManifestJson(decoded, currentVersionRaw: currentVersion);
+    return parseGitHubReleaseJson(decoded, currentVersionRaw: currentVersion);
   }
 
   Future<void> downloadAndInstallUpdate(
@@ -163,7 +214,8 @@ class AppUpdateService {
       await apkFile.delete();
     }
 
-    final request = http.Request('GET', Uri.parse(info.downloadUrl));
+    final request = http.Request('GET', Uri.parse(info.downloadUrl))
+      ..headers['User-Agent'] = 'quran-ai-android';
     final streamed = await _client.send(request).timeout(
           const Duration(seconds: 30),
         );
@@ -176,7 +228,7 @@ class AppUpdateService {
     if (contentType.contains('text/html')) {
       await streamed.stream.drain<void>();
       throw Exception(
-        'تعذّر التحميل المباشر من Google Drive (تأكد من أن الملف مشارك للعامة).',
+        'تعذّر التحميل المباشر لملف التحديث من GitHub Releases.',
       );
     }
 
