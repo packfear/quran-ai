@@ -186,9 +186,16 @@ class _MainShellState extends State<MainShell> {
     ];
 
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: pages,
+      body: Column(
+        children: [
+          Expanded(
+            child: IndexedStack(
+              index: _currentIndex,
+              children: pages,
+            ),
+          ),
+          _UpdateStatusBanner(state: state),
+        ],
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
@@ -282,6 +289,119 @@ class _NavItem extends StatelessWidget {
               color: selected ? AppColors.mint : AppColors.textMuted,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UpdateStatusBanner extends StatelessWidget {
+  final AppState state;
+
+  const _UpdateStatusBanner({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final showDownloading = state.isDownloadingUpdate;
+    final showError = state.updateError != null;
+    final showReady = !showDownloading &&
+        !showError &&
+        state.downloadedUpdateApkPath != null;
+
+    if (!showDownloading && !showError && !showReady) {
+      return const SizedBox.shrink();
+    }
+
+    final percent = (state.updateDownloadProgress * 100).round();
+    final Color accentColor =
+        showError ? AppColors.error : AppColors.mint;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accentColor.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                showError
+                    ? Icons.error_outline_rounded
+                    : (showReady
+                        ? Icons.install_mobile_rounded
+                        : Icons.downloading_rounded),
+                color: accentColor,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  showError
+                      ? state.updateError!
+                      : (showReady
+                          ? 'اكتمل تحميل التحديث وجاهز للتثبيت'
+                          : 'جاري تحميل التحديث... $percent%'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (showReady)
+                TextButton(
+                  onPressed: () => state.retryInstallDownloadedUpdate(),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: AppColors.mint,
+                  ),
+                  child: const Text('تثبيت الآن'),
+                ),
+              if (showError)
+                TextButton(
+                  onPressed: () => state.retryInstallDownloadedUpdate(),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: AppColors.mint,
+                  ),
+                  child: const Text('إعادة المحاولة'),
+                ),
+              if (!showDownloading)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+                  onPressed: () => state.clearUpdateBanner(),
+                ),
+            ],
+          ),
+          if (showDownloading) ...[
+            const SizedBox(height: 6),
+            LinearProgressIndicator(
+              value: state.updateDownloadProgress > 0
+                  ? state.updateDownloadProgress
+                  : null,
+              backgroundColor: AppColors.surface,
+              color: AppColors.mint,
+              minHeight: 5,
+            ),
+          ],
         ],
       ),
     );

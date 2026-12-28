@@ -1050,11 +1050,12 @@ class _FakeUpdateService extends AppUpdateService {
   bool downloadStarted = false;
 
   @override
-  Future<void> downloadAndInstallUpdate(
+  Future<String> downloadAndInstallUpdate(
     AppUpdateInfo info, {
     void Function(double progress)? onProgress,
   }) async {
     downloadStarted = true;
     onProgress?.call(0.5);
+    return '/tmp/fake_update.apk';
   }
 }

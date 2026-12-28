@@ -58,6 +58,7 @@ class AppState extends ChangeNotifier {
   String? updateError;
   String? updateStatusMessage;
   String? dismissedUpdateTag;
+  String? downloadedUpdateApkPath;
 
   // Reading / Wird state (defaults match Al-Baqarah, Ayah 1, Page 2)
   int lastSurahId = 2;
@@ -1198,19 +1199,42 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await updateService.downloadAndInstallUpdate(
+      final path = await updateService.downloadAndInstallUpdate(
         update,
         onProgress: (p) {
           updateDownloadProgress = p;
           notifyListeners();
         },
       );
+      downloadedUpdateApkPath = path;
     } catch (e) {
       updateError = 'فشل تحميل أو تثبيت التحديث: $e';
     } finally {
       isDownloadingUpdate = false;
       notifyListeners();
     }
+  }
+
+  Future<void> retryInstallDownloadedUpdate() async {
+    final path = downloadedUpdateApkPath;
+    if (path == null) {
+      await downloadAndInstallUpdate();
+      return;
+    }
+    updateError = null;
+    notifyListeners();
+    try {
+      await updateService.installApkFile(path);
+    } catch (e) {
+      updateError = 'تعذّر فتح مثبّت التحديث: $e';
+      notifyListeners();
+    }
+  }
+
+  void clearUpdateBanner() {
+    updateError = null;
+    downloadedUpdateApkPath = null;
+    notifyListeners();
   }
 
   Future<void> dismissUpdate() async {

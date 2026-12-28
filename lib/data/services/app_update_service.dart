@@ -204,14 +204,80 @@ class AppUpdateService {
     return parseGitHubReleaseJson(decoded, currentVersionRaw: currentVersion);
   }
 
-  Future<void> downloadAndInstallUpdate(
+  String _safeFileNameForTag(String tagName) {
+    final safe = tagName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    return 'quran_ai_update_$safe.apk';
+  }
+
+  Future<File> _apkFileForUpdate(AppUpdateInfo info) async {
+    final dir = await getTemporaryDirectory();
+    return File('${dir.path}/${_safeFileNameForTag(info.tagName)}');
+  }
+
+  Future<void> _cleanupOldApks(Directory dir, String keepFileName) async {
+    try {
+      await for (final entity in dir.list()) {
+        if (entity is File) {
+          final name = entity.uri.pathSegments.last;
+          if (name.startsWith('quran_ai_update') &&
+              name.endsWith('.apk') &&
+              name != keepFileName) {
+            await entity.delete();
+          }
+        }
+      }
+    } catch (_) {
+      // Non-fatal cleanup error.
+    }
+  }
+
+  Future<File?> getCachedApkIfValid(AppUpdateInfo info) async {
+    final file = await _apkFileForUpdate(info);
+    if (!await file.exists()) return null;
+    final len = await file.length();
+    if (len <= 0) return null;
+    if (info.assetSizeBytes > 0 && len != info.assetSizeBytes) return null;
+    return file;
+  }
+
+  Future<void> installApkFile(String path) async {
+    final file = File(path);
+    if (!await file.exists()) {
+      throw Exception('ملف التحديث غير موجود، يرجى إعادة التحميل.');
+    }
+    final result = await OpenFilex.open(
+      file.path,
+      type: 'application/vnd.android.package-archive',
+    );
+    if (result.type == ResultType.permissionDenied) {
+      throw Exception(
+        'يرجى تفعيل صلاحية "السماح بتثبيت التطبيقات من هذا المصدر" لـ Quran AI في إعدادات أندرويد ثم الضغط على "تثبيت الآن".',
+      );
+    }
+    if (result.type != ResultType.done) {
+      throw Exception('تعذّر فتح مثبّت التحديث: ${result.message}');
+    }
+  }
+
+  /// Downloads the update APK (reusing a valid cached copy for the same tag)
+  /// and opens the Android package installer. Returns the local APK file path.
+  Future<String> downloadAndInstallUpdate(
     AppUpdateInfo info, {
     void Function(double progress)? onProgress,
   }) async {
-    final dir = await getTemporaryDirectory();
-    final apkFile = File('${dir.path}/quran_ai_update.apk');
-    if (await apkFile.exists()) {
-      await apkFile.delete();
+    final apkFile = await _apkFileForUpdate(info);
+    await _cleanupOldApks(apkFile.parent, apkFile.uri.pathSegments.last);
+
+    final cached = await getCachedApkIfValid(info);
+    if (cached != null) {
+      onProgress?.call(1.0);
+      await installApkFile(cached.path);
+      return cached.path;
+    }
+
+    final partFile = File('${apkFile.path}.part');
+    if (await partFile.exists()) {
+      await partFile.delete();
     }
 
     final request = http.Request('GET', Uri.parse(info.downloadUrl))
@@ -234,10 +300,12 @@ class AppUpdateService {
 
     final totalBytes = streamed.contentLength ?? info.assetSizeBytes;
     var received = 0;
-    final sink = apkFile.openWrite();
+    final sink = partFile.openWrite();
 
     try {
-      await for (final chunk in streamed.stream) {
+      await for (final chunk in streamed.stream.timeout(
+        const Duration(seconds: 45),
+      )) {
         sink.add(chunk);
         received += chunk.length;
         if (totalBytes > 0 && onProgress != null) {
@@ -245,21 +313,29 @@ class AppUpdateService {
         }
       }
       await sink.flush();
-    } finally {
+    } catch (e) {
       await sink.close();
+      if (await partFile.exists()) {
+        await partFile.delete();
+      }
+      rethrow;
+    }
+    await sink.close();
+
+    if (info.assetSizeBytes > 0 && received != info.assetSizeBytes) {
+      if (await partFile.exists()) {
+        await partFile.delete();
+      }
+      throw Exception('التحميل غير مكتمل، يرجى المحاولة مرة أخرى.');
     }
 
-    final result = await OpenFilex.open(
-      apkFile.path,
-      type: 'application/vnd.android.package-archive',
-    );
-    if (result.type == ResultType.permissionDenied) {
-      throw Exception(
-        'يرجى تفعيل صلاحية "السماح بتثبيت التطبيقات من هذا المصدر" لـ Quran AI في إعدادات أندرويد ثم إعادة المحاولة.',
-      );
+    if (await apkFile.exists()) {
+      await apkFile.delete();
     }
-    if (result.type != ResultType.done) {
-      throw Exception('تعذّر فتح مثبّت التحديث: ${result.message}');
-    }
+    await partFile.rename(apkFile.path);
+    onProgress?.call(1.0);
+
+    await installApkFile(apkFile.path);
+    return apkFile.path;
   }
 }
