@@ -644,18 +644,44 @@ class _SmartGoalsSection extends StatelessWidget {
   const _SmartGoalsSection({required this.state});
 
   void _showAddGoalDialog(BuildContext context) {
+    final surahs = state.repository.surahs;
+    final defaultSurahId = state.lastSurahId;
+    final initialSurah = state.repository.getSurah(defaultSurahId) ??
+        (surahs.isNotEmpty ? surahs.first : null);
+
     final titleCtrl = TextEditingController();
     final ayahCountCtrl = TextEditingController(text: '10');
+    final startAyahCtrl = TextEditingController(text: '1');
+    final endAyahCtrl = TextEditingController(
+      text: '${initialSurah?.ayahs.length ?? 10}',
+    );
+
     var category = SmartGoalCategory.read;
     var frequency = SmartGoalFrequency.daily;
-    int? targetSurahId;
-    int? targetJuz;
+    // 0 = surah range (from/to), 1 = juz, 2 = general count
+    var scopeMode = initialSurah != null ? 0 : 2;
+    int? targetSurahId = initialSurah?.id;
+    int targetJuz = 30;
+    String? errorMsg;
 
     showDialog(
       context: context,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
+            final selectedSurah = targetSurahId != null
+                ? state.repository.getSurah(targetSurahId!)
+                : null;
+            final maxAyah = selectedSurah?.ayahs.length ?? 1;
+            final parsedStart = int.tryParse(startAyahCtrl.text.trim());
+            final parsedEnd = int.tryParse(endAyahCtrl.text.trim());
+            final validRange = parsedStart != null &&
+                parsedEnd != null &&
+                parsedStart >= 1 &&
+                parsedEnd >= parsedStart &&
+                parsedEnd <= maxAyah;
+            final rangeCount = validRange ? (parsedEnd - parsedStart + 1) : 0;
+
             return AlertDialog(
               backgroundColor: AppColors.surface,
               title: const Text('إضافة هدف ذكي'),
@@ -679,12 +705,16 @@ class _SmartGoalsSection extends StatelessWidget {
                         ActionChip(
                           label: const Text('سورة الكهف كل جمعة'),
                           onPressed: () {
+                            final kahf = state.repository.getSurah(18);
                             setDialogState(() {
                               titleCtrl.text = 'سورة الكهف كل جمعة';
                               category = SmartGoalCategory.read;
                               frequency = SmartGoalFrequency.friday;
+                              scopeMode = 0;
                               targetSurahId = 18;
-                              targetJuz = null;
+                              startAyahCtrl.text = '1';
+                              endAyahCtrl.text = '${kahf?.ayahs.length ?? 110}';
+                              errorMsg = null;
                             });
                           },
                         ),
@@ -695,8 +725,10 @@ class _SmartGoalsSection extends StatelessWidget {
                               titleCtrl.text = 'مراجعة الجزء 30';
                               category = SmartGoalCategory.review;
                               frequency = SmartGoalFrequency.weekly;
-                              targetSurahId = 78;
+                              scopeMode = 1;
                               targetJuz = 30;
+                              targetSurahId = 78;
+                              errorMsg = null;
                             });
                           },
                         ),
@@ -707,37 +739,19 @@ class _SmartGoalsSection extends StatelessWidget {
                               titleCtrl.text = 'ورد 15 آية يومياً';
                               category = SmartGoalCategory.memorize;
                               frequency = SmartGoalFrequency.daily;
-                              targetSurahId = null;
-                              targetJuz = null;
+                              scopeMode = 2;
                               ayahCountCtrl.text = '15';
+                              errorMsg = null;
                             });
                           },
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    TextField(
-                      controller: titleCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'عنوان الهدف',
-                        hintText: 'مثال: مراجعة سورة الملك',
-                      ),
-                    ),
-                    if (targetSurahId == null && targetJuz == null) ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: ayahCountCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'عدد الآيات المستهدفة',
-                          hintText: '10',
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
                     const Text(
                       'نوع الهدف',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      style:
+                          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
                     Wrap(
@@ -757,14 +771,203 @@ class _SmartGoalsSection extends StatelessWidget {
                                   ? AppColors.background
                                   : AppColors.textPrimary,
                             ),
-                            onSelected: (_) => setDialogState(() => category = c),
+                            onSelected: (_) =>
+                                setDialogState(() => category = c),
                           ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'المجال',
+                      style:
+                          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('سورة (من — إلى)'),
+                          selected: scopeMode == 0,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            color: scopeMode == 0
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                          ),
+                          onSelected: (_) {
+                            setDialogState(() {
+                              scopeMode = 0;
+                              errorMsg = null;
+                              if (targetSurahId == null && surahs.isNotEmpty) {
+                                targetSurahId = surahs.first.id;
+                                startAyahCtrl.text = '1';
+                                endAyahCtrl.text =
+                                    '${surahs.first.ayahs.length}';
+                              }
+                            });
+                          },
+                        ),
+                        ChoiceChip(
+                          label: const Text('جزء كامل'),
+                          selected: scopeMode == 1,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            color: scopeMode == 1
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                          ),
+                          onSelected: (_) => setDialogState(() {
+                            scopeMode = 1;
+                            errorMsg = null;
+                          }),
+                        ),
+                        ChoiceChip(
+                          label: const Text('عدد آيات عام'),
+                          selected: scopeMode == 2,
+                          selectedColor: AppColors.mint,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            color: scopeMode == 2
+                                ? AppColors.background
+                                : AppColors.textPrimary,
+                          ),
+                          onSelected: (_) => setDialogState(() {
+                            scopeMode = 2;
+                            errorMsg = null;
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (scopeMode == 0 && surahs.isNotEmpty) ...[
+                      DropdownButtonFormField<int>(
+                        initialValue:
+                            surahs.any((s) => s.id == targetSurahId)
+                                ? targetSurahId
+                                : surahs.first.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'السورة',
+                          isDense: true,
+                        ),
+                        items: surahs
+                            .map(
+                              (s) => DropdownMenuItem<int>(
+                                value: s.id,
+                                child: Text(
+                                  '${s.id}. ${s.name} (${s.ayahs.length} آية)',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          if (val == null) return;
+                          final s = state.repository.getSurah(val);
+                          setDialogState(() {
+                            targetSurahId = val;
+                            startAyahCtrl.text = '1';
+                            endAyahCtrl.text = '${s?.ayahs.length ?? 1}';
+                            errorMsg = null;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: startAyahCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'من آية',
+                                isDense: true,
+                              ),
+                              onChanged: (_) =>
+                                  setDialogState(() => errorMsg = null),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: endAyahCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'إلى آية',
+                                isDense: true,
+                              ),
+                              onChanged: (_) =>
+                                  setDialogState(() => errorMsg = null),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        validRange
+                            ? 'عدد الآيات المستهدفة: $rangeCount آية (من 1 إلى $maxAyah)'
+                            : 'أدخل مجالاً صحيحاً بين 1 و $maxAyah',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: validRange ? AppColors.mint : AppColors.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ] else if (scopeMode == 1) ...[
+                      DropdownButtonFormField<int>(
+                        initialValue: targetJuz,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'اختر الجزء',
+                          isDense: true,
+                        ),
+                        items: List.generate(
+                          30,
+                          (idx) => DropdownMenuItem<int>(
+                            value: idx + 1,
+                            child: Text('الجزء ${idx + 1}'),
+                          ),
+                        ),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setDialogState(() => targetJuz = val);
+                          }
+                        },
+                      ),
+                    ] else ...[
+                      TextField(
+                        controller: ayahCountCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'عدد الآيات المستهدفة',
+                          hintText: '10',
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: titleCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'عنوان الهدف (اختياري)',
+                        hintText: scopeMode == 0 && selectedSurah != null
+                            ? 'مثال: ${switch (category) {
+                                SmartGoalCategory.memorize => 'حفظ',
+                                SmartGoalCategory.review => 'مراجعة',
+                                SmartGoalCategory.read => 'قراءة',
+                              }} ${selectedSurah.name}'
+                            : 'مثال: ورد المراجعة اليومي',
+                      ),
                     ),
                     const SizedBox(height: 10),
                     const Text(
                       'التكرار',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      style:
+                          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
                     Wrap(
@@ -789,6 +992,17 @@ class _SmartGoalsSection extends StatelessWidget {
                           ),
                       ],
                     ),
+                    if (errorMsg != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        errorMsg!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -799,19 +1013,58 @@ class _SmartGoalsSection extends StatelessWidget {
                 ),
                 FilledButton(
                   onPressed: () {
-                    if (titleCtrl.text.trim().isEmpty) return;
-                    final customCount = int.tryParse(ayahCountCtrl.text.trim());
-                    state.addSmartGoal(
-                      title: titleCtrl.text,
-                      category: category,
-                      frequency: frequency,
-                      targetSurahId: targetSurahId,
-                      targetJuz: targetJuz,
-                      targetAyahCount:
-                          (targetSurahId == null && targetJuz == null)
-                              ? (customCount ?? 10)
-                              : null,
-                    );
+                    final catLabel = switch (category) {
+                      SmartGoalCategory.memorize => 'حفظ',
+                      SmartGoalCategory.review => 'مراجعة',
+                      SmartGoalCategory.read => 'قراءة',
+                    };
+
+                    if (scopeMode == 0 && selectedSurah != null) {
+                      if (!validRange) {
+                        setDialogState(() {
+                          errorMsg =
+                              'يرجى إدخال مجال آيات صحيح بين 1 و $maxAyah.';
+                        });
+                        return;
+                      }
+                      final autoTitle = (parsedStart == 1 &&
+                              parsedEnd == maxAyah)
+                          ? '$catLabel ${selectedSurah.name}'
+                          : '$catLabel ${selectedSurah.name} ($parsedStart - $parsedEnd)';
+                      final finalTitle = titleCtrl.text.trim().isEmpty
+                          ? autoTitle
+                          : titleCtrl.text.trim();
+                      state.addSmartGoal(
+                        title: finalTitle,
+                        category: category,
+                        frequency: frequency,
+                        targetSurahId: selectedSurah.id,
+                        startAyah: parsedStart,
+                        endAyah: parsedEnd,
+                      );
+                    } else if (scopeMode == 1) {
+                      final finalTitle = titleCtrl.text.trim().isEmpty
+                          ? '$catLabel الجزء $targetJuz'
+                          : titleCtrl.text.trim();
+                      state.addSmartGoal(
+                        title: finalTitle,
+                        category: category,
+                        frequency: frequency,
+                        targetJuz: targetJuz,
+                      );
+                    } else {
+                      final customCount =
+                          int.tryParse(ayahCountCtrl.text.trim()) ?? 10;
+                      final finalTitle = titleCtrl.text.trim().isEmpty
+                          ? 'ورد $customCount آية'
+                          : titleCtrl.text.trim();
+                      state.addSmartGoal(
+                        title: finalTitle,
+                        category: category,
+                        frequency: frequency,
+                        targetAyahCount: customCount > 0 ? customCount : 10,
+                      );
+                    }
                     Navigator.pop(ctx);
                   },
                   child: const Text('حفظ الهدف'),
@@ -930,13 +1183,20 @@ class _SmartGoalsSection extends StatelessWidget {
                         Expanded(
                           child: InkWell(
                             onTap: () {
-                              final targetId =
-                                  goal.targetSurahId ?? state.lastSurahId;
+                              final resume = goal.resumePosition(now);
+                              final targetId = resume?.surahId ??
+                                  goal.targetSurahId ??
+                                  state.lastSurahId;
+                              final initialAyah =
+                                  resume?.ayahNumber ?? goal.startAyah ?? 1;
                               final surah = state.repository.getSurah(targetId);
                               if (surah != null) {
                                 Navigator.of(context).push(
                                   MaterialPageRoute(
-                                    builder: (_) => ReaderScreen(surah: surah),
+                                    builder: (_) => ReaderScreen(
+                                      surah: surah,
+                                      initialAyahNumber: initialAyah,
+                                    ),
                                   ),
                                 );
                               }
@@ -985,7 +1245,22 @@ class _SmartGoalsSection extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${goal.categoryLabel} • ${goal.frequencyLabel} • $currentAyahs/${goal.targetAyahCount} آية',
+                                  () {
+                                    final parts = <String>[
+                                      goal.categoryLabel,
+                                      goal.frequencyLabel,
+                                      if (goal.rangeLabel != null)
+                                        goal.rangeLabel!,
+                                      '$currentAyahs/${goal.targetAyahCount} آية',
+                                    ];
+                                    final resume = goal.resumePosition(now);
+                                    if (!done && resume != null) {
+                                      parts.add(
+                                        'توقفت عند ${resume.ayahNumber}',
+                                      );
+                                    }
+                                    return parts.join(' • ');
+                                  }(),
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: catColor,

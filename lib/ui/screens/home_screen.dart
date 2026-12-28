@@ -633,12 +633,20 @@ class _HomeGoalTrackingCard extends StatelessWidget {
               if (!nextGoal.isCompletedForPeriod(now))
                 TextButton(
                   onPressed: () {
-                    final surah = state.repository
-                        .getSurah(nextGoal.targetSurahId ?? state.lastSurahId);
+                    final resume = nextGoal.resumePosition(now);
+                    final targetId = resume?.surahId ??
+                        nextGoal.targetSurahId ??
+                        state.lastSurahId;
+                    final initialAyah =
+                        resume?.ayahNumber ?? nextGoal.startAyah ?? 1;
+                    final surah = state.repository.getSurah(targetId);
                     if (surah != null) {
                       Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) => ReaderScreen(surah: surah),
+                          builder: (_) => ReaderScreen(
+                            surah: surah,
+                            initialAyahNumber: initialAyah,
+                          ),
                         ),
                       );
                     } else {

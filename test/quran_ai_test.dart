@@ -890,6 +890,72 @@ void main() {
         isNull,
       );
     });
+
+    test('SmartGoal tracks range (from/to) and resumes from last stopped ayah', () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(repository: QuranRepository());
+      await state.initialize(skipAssetLoad: true);
+
+      await state.addSmartGoal(
+        title: 'قراءة سورة الكهف',
+        category: SmartGoalCategory.read,
+        frequency: SmartGoalFrequency.friday,
+        targetSurahId: 18,
+        startAyah: 10,
+        endAyah: 20,
+      );
+
+      final created = state.smartGoals.first;
+      expect(created.targetAyahCount, 11);
+      expect(created.rangeLabel, 'من 10 إلى 20');
+      expect(created.matchesAyahInRange(18, 9), isFalse);
+      expect(created.matchesAyahInRange(18, 10), isTrue);
+      expect(created.matchesAyahInRange(18, 20), isTrue);
+      expect(created.matchesAyahInRange(18, 21), isFalse);
+
+      // Ayah outside range does not update progress/resume.
+      await state.updateLastRead(surahId: 18, ayahNumber: 5, page: 293);
+      expect(state.smartGoals.first.resumePosition(DateTime.now()), isNull);
+
+      // Reading ayah 10 and 15 records exact resume position.
+      await state.updateLastRead(surahId: 18, ayahNumber: 15, page: 294);
+      final resume = state.smartGoals.first.resumePosition(DateTime.now());
+      expect(resume?.surahId, 18);
+      expect(resume?.ayahNumber, 15);
+
+      // Going back to already-visited ayah 10 updates resume to 10.
+      await state.updateLastRead(surahId: 18, ayahNumber: 10, page: 294);
+      final resumeBack = state.smartGoals.first.resumePosition(DateTime.now());
+      expect(resumeBack?.ayahNumber, 10);
+
+      // JSON round-trip preserves range and last stopped position.
+      final roundTrip = SmartGoal.fromJson(state.smartGoals.first.toJson());
+      expect(roundTrip.startAyah, 10);
+      expect(roundTrip.endAyah, 20);
+      expect(roundTrip.lastSurahId, 18);
+      expect(roundTrip.lastAyahNumber, 10);
+
+      // Next week returns null so reading starts fresh at startAyah.
+      final nextWeek = DateTime.now().add(const Duration(days: 8));
+      expect(roundTrip.resumePosition(nextWeek), isNull);
+
+      // Legacy goal without lastAyahNumber falls back to max completed ayah.
+      final legacyNow = DateTime.now();
+      final legacyGoal = SmartGoal(
+        id: 'legacy',
+        title: 'سورة الكهف كل جمعة',
+        category: SmartGoalCategory.read,
+        frequency: SmartGoalFrequency.friday,
+        targetSurahId: 18,
+        targetAyahCount: 110,
+        completedAyahKeys: const {'18:1', '18:10', '18:4'},
+        progressPeriodKey:
+            SmartGoal.periodKeyFor(SmartGoalFrequency.friday, legacyNow),
+        createdAt: legacyNow,
+      );
+      expect(legacyGoal.resumePosition(legacyNow)?.surahId, 18);
+      expect(legacyGoal.resumePosition(legacyNow)?.ayahNumber, 10);
+    });
   });
 }
 

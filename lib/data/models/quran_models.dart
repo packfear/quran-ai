@@ -371,6 +371,10 @@ class SmartGoal {
   final SmartGoalFrequency frequency;
   final int? targetSurahId;
   final int? targetJuz;
+  final int? startAyah;
+  final int? endAyah;
+  final int? lastSurahId;
+  final int? lastAyahNumber;
   final int targetAyahCount;
   final Set<String> completedAyahKeys;
   final String? progressPeriodKey;
@@ -385,6 +389,10 @@ class SmartGoal {
     required this.frequency,
     this.targetSurahId,
     this.targetJuz,
+    this.startAyah,
+    this.endAyah,
+    this.lastSurahId,
+    this.lastAyahNumber,
     this.targetAyahCount = 10,
     this.completedAyahKeys = const {},
     this.progressPeriodKey,
@@ -404,6 +412,52 @@ class SmartGoal {
         SmartGoalFrequency.friday => 'كل جمعة',
         SmartGoalFrequency.weekly => 'أسبوعياً',
       };
+
+  bool get hasAyahRange =>
+      targetSurahId != null && startAyah != null && endAyah != null;
+
+  String? get rangeLabel {
+    if (!hasAyahRange) return null;
+    return 'من $startAyah إلى $endAyah';
+  }
+
+  /// Checks whether [surahId]:[ayahNumber] falls inside this goal's configured ayah range.
+  bool matchesAyahInRange(int surahId, int ayahNumber) {
+    if (targetSurahId == null || targetSurahId != surahId || targetJuz != null) {
+      return false;
+    }
+    if (startAyah != null && ayahNumber < startAyah!) return false;
+    if (endAyah != null && ayahNumber > endAyah!) return false;
+    return true;
+  }
+
+  /// Returns the last stopped surah/ayah for the current period, falling back
+  /// to the highest ayah in [completedAyahKeys] for legacy saved goals.
+  ({int surahId, int ayahNumber})? resumePosition(DateTime now) {
+    final key = currentPeriodKey(now);
+    if (progressPeriodKey != key) return null;
+    if (lastSurahId != null && lastAyahNumber != null && lastAyahNumber! > 0) {
+      return (surahId: lastSurahId!, ayahNumber: lastAyahNumber!);
+    }
+    int? bestSurah;
+    var bestAyah = 0;
+    for (final k in completedAyahKeys) {
+      final parts = k.split(':');
+      if (parts.length != 2) continue;
+      final sId = int.tryParse(parts[0]);
+      final aNum = int.tryParse(parts[1]);
+      if (sId == null || aNum == null || aNum <= 0) continue;
+      if (targetSurahId != null && sId != targetSurahId) continue;
+      if (aNum > bestAyah) {
+        bestAyah = aNum;
+        bestSurah = sId;
+      }
+    }
+    if (bestSurah != null && bestAyah > 0) {
+      return (surahId: bestSurah, ayahNumber: bestAyah);
+    }
+    return null;
+  }
 
   bool isCompletedForPeriod(DateTime now) {
     final key = currentPeriodKey(now);
@@ -468,10 +522,21 @@ class SmartGoal {
     if (reachedTarget && !updatedPeriods.contains(periodKey)) {
       updatedPeriods.add(periodKey);
     }
+
+    int? parsedSurah;
+    int? parsedAyah;
+    final parts = ayahKey.split(':');
+    if (parts.length == 2) {
+      parsedSurah = int.tryParse(parts[0]);
+      parsedAyah = int.tryParse(parts[1]);
+    }
+
     return copyWith(
       completedAyahKeys: baseKeys,
       progressPeriodKey: periodKey,
       completedPeriods: updatedPeriods,
+      lastSurahId: parsedSurah,
+      lastAyahNumber: parsedAyah,
       lastCompletedKey: reachedTarget ? periodKey : lastCompletedKey,
     );
   }
@@ -503,6 +568,10 @@ class SmartGoal {
     Set<String>? completedAyahKeys,
     String? progressPeriodKey,
     List<String>? completedPeriods,
+    int? lastSurahId,
+    int? lastAyahNumber,
+    int? startAyah,
+    int? endAyah,
   }) {
     return SmartGoal(
       id: id,
@@ -511,6 +580,10 @@ class SmartGoal {
       frequency: frequency,
       targetSurahId: targetSurahId,
       targetJuz: targetJuz,
+      startAyah: startAyah ?? this.startAyah,
+      endAyah: endAyah ?? this.endAyah,
+      lastSurahId: lastSurahId ?? this.lastSurahId,
+      lastAyahNumber: lastAyahNumber ?? this.lastAyahNumber,
       targetAyahCount: targetAyahCount,
       completedAyahKeys: completedAyahKeys ?? this.completedAyahKeys,
       progressPeriodKey: progressPeriodKey ?? this.progressPeriodKey,
@@ -528,6 +601,10 @@ class SmartGoal {
         'frequency': frequency.name,
         'targetSurahId': targetSurahId,
         'targetJuz': targetJuz,
+        'startAyah': startAyah,
+        'endAyah': endAyah,
+        'lastSurahId': lastSurahId,
+        'lastAyahNumber': lastAyahNumber,
         'targetAyahCount': targetAyahCount,
         'completedAyahKeys': completedAyahKeys.toList(),
         'progressPeriodKey': progressPeriodKey,
@@ -555,6 +632,10 @@ class SmartGoal {
       ),
       targetSurahId: json['targetSurahId'] as int?,
       targetJuz: json['targetJuz'] as int?,
+      startAyah: (json['startAyah'] as num?)?.toInt(),
+      endAyah: (json['endAyah'] as num?)?.toInt(),
+      lastSurahId: (json['lastSurahId'] as num?)?.toInt(),
+      lastAyahNumber: (json['lastAyahNumber'] as num?)?.toInt(),
       targetAyahCount: (json['targetAyahCount'] as num?)?.toInt() ?? 10,
       completedAyahKeys: keysRaw.map((e) => e as String).toSet(),
       progressPeriodKey: json['progressPeriodKey'] as String?,
