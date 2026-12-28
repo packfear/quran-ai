@@ -5,6 +5,7 @@ import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/services/tafsir_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/widgets/voice_calibration_dialog.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -183,6 +184,94 @@ class SettingsScreen extends StatelessWidget {
                   if (edition != TafsirService.catalog.last)
                     Divider(color: AppColors.border, height: 16),
                 ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Voice Calibration Card
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: state.voiceProfile.isCalibrated
+                    ? AppColors.mint.withValues(alpha: 0.45)
+                    : AppColors.border,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.graphic_eq_rounded,
+                      color: state.voiceProfile.isCalibrated
+                          ? AppColors.mint
+                          : AppColors.gold,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'معايرة الصوت لـ «ترتيل خفيف»',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                          Text(
+                            state.voiceProfile.isCalibrated
+                                ? 'تمت المعايرة • حساسية ${state.voiceProfile.adaptiveRmsThreshold.toStringAsFixed(4)} • توازن ${state.voiceProfile.gainFactor.toStringAsFixed(2)}x'
+                                : 'اقرأ سورة الإخلاص لمرة واحدة لضبط الميكروفون ورفع دقة الاستنباط.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: state.voiceProfile.isCalibrated
+                                  ? AppColors.mint
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () =>
+                            showVoiceCalibrationDialog(context, state),
+                        icon: const Icon(Icons.mic_rounded, size: 18),
+                        label: Text(
+                          state.voiceProfile.isCalibrated
+                              ? 'إعادة المعايرة (سورة الإخلاص)'
+                              : 'بدء معايرة الصوت',
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.mint,
+                          foregroundColor: AppColors.background,
+                        ),
+                      ),
+                    ),
+                    if (state.voiceProfile.isCalibrated) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'إعادة للافتراضي',
+                        onPressed: state.resetVoiceCalibration,
+                        icon: Icon(
+                          Icons.refresh_rounded,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
           ),

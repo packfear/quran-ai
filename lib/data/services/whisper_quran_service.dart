@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:whisper_ggml/whisper_ggml.dart';
+import 'package:quran_ai/data/services/voice_calibration_service.dart';
 
 enum TarteelModelVariant {
   tiny,
@@ -36,7 +37,7 @@ class TarteelChunkSession {
   static const int sampleRate = 16000;
   static const int bytesPerSample = 2;
   static const int bytesPerSecond = sampleRate * bytesPerSample;
-  static const double speechRmsThreshold = 0.008;
+  static const double defaultSpeechRmsThreshold = 0.008;
   static const int minSpeechBytes = 22400; // 0.7s
   static const int maxChunkBytes = 89600; // 2.8s
   static const int maxBufferedBytes = 144000; // 4.5s hard cap
@@ -47,6 +48,8 @@ class TarteelChunkSession {
   final String tempDirPath;
   final WhisperModel whisperModel;
   final String Function() promptProvider;
+  final double speechRmsThreshold;
+  final double gainFactor;
   final StreamController<String> _chunksController =
       StreamController<String>.broadcast();
   final BytesBuilder _buffer = BytesBuilder(copy: false);
@@ -64,6 +67,8 @@ class TarteelChunkSession {
     required this.tempDirPath,
     required this.whisperModel,
     required this.promptProvider,
+    required this.speechRmsThreshold,
+    required this.gainFactor,
   });
 
   Stream<String> get chunks => _chunksController.stream;
@@ -147,7 +152,9 @@ class TarteelChunkSession {
     final chunkId = ++_chunkCounter;
     final wavFile = File('$tempDirPath/tarteel_chunk_$chunkId.wav');
     try {
-      final wavBytes = WhisperQuranService.buildWavBytes(pcmBytes);
+      final normalizedPcm =
+          VoiceCalibrationService.applyGainPcm16(pcmBytes, gainFactor);
+      final wavBytes = WhisperQuranService.buildWavBytes(normalizedPcm);
       await wavFile.writeAsBytes(wavBytes, flush: true);
 
       final whisper = Whisper(model: whisperModel);
@@ -220,6 +227,31 @@ class WhisperQuranService {
   }) async {
     final dir = await getApplicationSupportDirectory();
     return '${dir.path}/${variant.fileName}';
+  }
+
+  Future<String> transcribeWav(
+    String wavPath, {
+    TarteelModelVariant variant = TarteelModelVariant.base,
+    String? initialPrompt,
+  }) async {
+    final modelPath = await getModelPath(variant: variant);
+    final whisper = Whisper(model: variant.whisperModel);
+    final response = await whisper.transcribe(
+      transcribeRequest: TranscribeRequest(
+        audio: wavPath,
+        language: 'ar',
+        isTranslate: false,
+        isNoTimestamps: true,
+        isRealtime: false,
+        initialPrompt: initialPrompt,
+        noContext: true,
+        maxContext: 0,
+        suppressNonSpeechTokens: true,
+        keepModelLoaded: true,
+      ),
+      modelPath: modelPath,
+    );
+    return response.text.trim();
   }
 
   Future<WhisperLiveSession> startLiveSession({
@@ -307,6 +339,8 @@ class WhisperQuranService {
     required Stream<Uint8List> pcm16Stream,
     required String Function() promptProvider,
     TarteelModelVariant variant = TarteelModelVariant.base,
+    double speechRmsThreshold = TarteelChunkSession.defaultSpeechRmsThreshold,
+    double gainFactor = 1.0,
   }) async {
     final modelPath = await getModelPath(variant: variant);
     final tempDir = await getTemporaryDirectory();
@@ -315,6 +349,8 @@ class WhisperQuranService {
       tempDirPath: tempDir.path,
       whisperModel: variant.whisperModel,
       promptProvider: promptProvider,
+      speechRmsThreshold: speechRmsThreshold,
+      gainFactor: gainFactor,
     );
     session._attach(pcm16Stream);
     return session;

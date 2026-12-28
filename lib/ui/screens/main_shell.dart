@@ -6,6 +6,7 @@ import 'package:quran_ai/ui/screens/home_screen.dart';
 import 'package:quran_ai/ui/screens/journey_screen.dart';
 import 'package:quran_ai/ui/screens/mushaf_screen.dart';
 import 'package:quran_ai/ui/screens/review_screen.dart';
+import 'package:quran_ai/ui/widgets/voice_calibration_dialog.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -17,6 +18,7 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
   String? _promptedUpdateTag;
+  bool _promptedVoiceCalibration = false;
 
   void _setTab(int index) {
     setState(() => _currentIndex = index);
@@ -152,10 +154,29 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
+  void _maybeShowVoiceCalibrationDialog(AppState state) {
+    if (_promptedVoiceCalibration) return;
+    if (!state.isInitialized || !state.whisperModelReady) return;
+    if (state.voiceProfile.isCalibrated || state.voiceCalibrationPromptDismissed) {
+      return;
+    }
+    if (state.availableUpdate != null &&
+        state.availableUpdate!.tagName != state.dismissedUpdateTag) {
+      return;
+    }
+
+    _promptedVoiceCalibration = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showVoiceCalibrationDialog(context, state);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     _maybeShowUpdateDialog(state);
+    _maybeShowVoiceCalibrationDialog(state);
 
     final pages = [
       HomeScreen(onNavigateTab: _setTab),

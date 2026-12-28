@@ -12,6 +12,7 @@ import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/app_update_service.dart';
 import 'package:quran_ai/data/services/mutashabihat_service.dart';
 import 'package:quran_ai/data/services/tafsir_service.dart';
+import 'package:quran_ai/data/services/voice_calibration_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/main.dart';
 import 'package:quran_ai/state/app_state.dart';
@@ -584,6 +585,46 @@ void main() {
         find.text('هذه الحروف المقطعة في أوائل السور للتنبيه على إعجاز القرآن.'),
         findsOneWidget,
       );
+    });
+
+    test('VoiceCalibrationService computes adaptive threshold, clamps PCM16 gain, and adapts substitutions', () async {
+      final profile = VoiceCalibrationService.computeCalibrationFromSamples(
+        noiseRmsSamples: const [0.002, 0.003, 0.0025],
+        speechRmsSamples: const [0.03, 0.04, 0.035],
+      );
+      expect(profile.isCalibrated, isTrue);
+      expect(profile.adaptiveRmsThreshold, greaterThanOrEqualTo(0.004));
+      expect(profile.adaptiveRmsThreshold, lessThanOrEqualTo(0.025));
+      expect(profile.gainFactor, greaterThan(1.5));
+
+      // Verify Int16 clamping on gain
+      final pcm = Uint8List(4);
+      final bd = ByteData.sublistView(pcm);
+      bd.setInt16(0, 20000, Endian.little);
+      bd.setInt16(2, -20000, Endian.little);
+      final boosted = VoiceCalibrationService.applyGainPcm16(pcm, 2.5);
+      final boostedData = ByteData.sublistView(boosted);
+      expect(boostedData.getInt16(0, Endian.little), 32767);
+      expect(boostedData.getInt16(2, Endian.little), -32768);
+
+      final analysis = VoiceCalibrationService.analyzeCalibrationTranscript(
+        'كل هو الله احد',
+      );
+      expect(analysis.substitutions['كل'], 'قل');
+      expect(
+        VoiceCalibrationService.applySubstitutions('كل هو', analysis.substitutions),
+        'قل هو',
+      );
+
+      SharedPreferences.setMockInitialValues({});
+      final repo = QuranRepository();
+      repo.loadFromMemory(surahs: const [], reciters: const []);
+      final appState = AppState(repository: repo);
+      await appState.initialize(skipAssetLoad: true);
+      await appState.saveVoiceProfile(profile);
+      expect(appState.voiceProfile.isCalibrated, isTrue);
+      await appState.resetVoiceCalibration();
+      expect(appState.voiceProfile.isCalibrated, isFalse);
     });
   });
 }

@@ -7,6 +7,7 @@ import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/app_update_service.dart';
 import 'package:quran_ai/data/services/groq_whisper_service.dart';
 import 'package:quran_ai/data/services/tafsir_service.dart';
+import 'package:quran_ai/data/services/voice_calibration_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 
 enum MushafDisplayMode {
@@ -33,6 +34,10 @@ class AppState extends ChangeNotifier {
   bool isDownloadingWhisper = false;
   double whisperDownloadProgress = 0.0;
   String? whisperError;
+
+  // Voice Calibration state
+  VoiceProfile voiceProfile = const VoiceProfile.defaults();
+  bool voiceCalibrationPromptDismissed = false;
 
   // Tafsir state
   Set<String> downloadedTafsirIds = {};
@@ -253,6 +258,18 @@ class AppState extends ChangeNotifier {
 
     dismissedUpdateTag = prefs.getString('dismissedUpdateTag');
     selectedTafsirId = prefs.getString('selectedTafsirId') ?? 'ar.muyassar';
+    voiceCalibrationPromptDismissed =
+        prefs.getBool('voiceCalibrationPromptDismissed') ?? false;
+    final voiceStr = prefs.getString('voiceProfile');
+    if (voiceStr != null) {
+      try {
+        voiceProfile = VoiceProfile.fromJson(
+          jsonDecode(voiceStr) as Map<String, dynamic>,
+        );
+      } catch (_) {
+        voiceProfile = const VoiceProfile.defaults();
+      }
+    }
 
     if (!skipAssetLoad) {
       whisperModelReady =
@@ -828,5 +845,26 @@ class AppState extends ChangeNotifier {
       );
     }
     return tafsirService.getAyahTafsir(targetId, surahId, ayahNumber);
+  }
+
+  Future<void> saveVoiceProfile(VoiceProfile profile) async {
+    voiceProfile = profile;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('voiceProfile', jsonEncode(profile.toJson()));
+  }
+
+  Future<void> resetVoiceCalibration() async {
+    voiceProfile = const VoiceProfile.defaults();
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('voiceProfile');
+  }
+
+  Future<void> dismissVoiceCalibrationPrompt() async {
+    voiceCalibrationPromptDismissed = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('voiceCalibrationPromptDismissed', true);
   }
 }

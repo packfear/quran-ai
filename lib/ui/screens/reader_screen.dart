@@ -11,6 +11,7 @@ import 'package:quran_ai/core/utils/arabic_normalizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/services/audio_player_service.dart';
 import 'package:quran_ai/data/services/groq_whisper_service.dart';
+import 'package:quran_ai/data/services/voice_calibration_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/widgets/reciters_sheet.dart';
@@ -433,6 +434,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
             pcm16Stream: pcmStream,
             variant: state.tarteelModelVariant,
             promptProvider: promptBuilder,
+            speechRmsThreshold: state.voiceProfile.adaptiveRmsThreshold,
+            gainFactor: state.voiceProfile.gainFactor,
           );
           _whisperSession = session;
           chunkStream = session.chunks;
@@ -442,8 +445,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _whisperPartialsSub = chunkStream.listen(
           (chunkText) {
             if (!mounted || !_isListening) return;
+            final adaptedChunk = VoiceCalibrationService.applySubstitutions(
+              chunkText,
+              state.voiceProfile.learnedSubstitutions,
+            );
             final merged =
-                _appendChunkAvoidingOverlap(_committedTranscript, chunkText);
+                _appendChunkAvoidingOverlap(_committedTranscript, adaptedChunk);
             if (merged.isEmpty) return;
             setState(() {
               _committedTranscript = merged;
