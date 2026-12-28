@@ -69,6 +69,26 @@ class _MainShellState extends State<MainShell> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.mint.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.mint.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    'يعمل التحديث في الخلفية داخل التطبيق، ويمكنك متابعة استخدام التطبيق بشكل طبيعي حتى يكتمل التحميل، وعند الاكتمال سيظهر لك طلب تثبيت التحديث تلقائياً.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
                 if (watched.isDownloadingUpdate) ...[
                   const SizedBox(height: 14),
                   LinearProgressIndicator(
@@ -106,10 +126,17 @@ class _MainShellState extends State<MainShell> {
               FilledButton(
                 onPressed: watched.isDownloadingUpdate
                     ? null
-                    : () async {
-                        await state.downloadAndInstallUpdate();
-                        if (ctx.mounted && state.updateError == null) {
-                          Navigator.pop(ctx);
+                    : () {
+                        Navigator.pop(ctx);
+                        state.downloadAndInstallUpdate();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'بدأ تحميل التحديث في الخلفية، يمكنك متابعة استخدام التطبيق.',
+                              ),
+                            ),
+                          );
                         }
                       },
                 style: FilledButton.styleFrom(

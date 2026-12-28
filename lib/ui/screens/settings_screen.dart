@@ -550,6 +550,14 @@ class SettingsScreen extends StatelessWidget {
                       color: AppColors.mint,
                     ),
                   ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'يمكنك مغادرة هذه الصفحة ومتابعة استخدام التطبيق حتى يكتمل التحميل.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
                 ],
                 if (state.updateError != null) ...[
                   const SizedBox(height: 8),

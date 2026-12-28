@@ -434,5 +434,53 @@ void main() {
       expect(Theme.of(backToDarkContext).brightness, Brightness.dark);
       expect(AppColors.isDark, isTrue);
     });
+
+    testWidgets('update dialog explains background update and closes immediately on Update tap',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = QuranRepository();
+      repo.loadFromMemory(surahs: const [], reciters: const []);
+      final fakeUpdate = _FakeUpdateService();
+      final appState = AppState(repository: repo, updateService: fakeUpdate);
+      await appState.initialize(skipAssetLoad: true);
+
+      appState.availableUpdate = const AppUpdateInfo(
+        tagName: 'v1.0.15+16',
+        latestVersion: '1.0.15',
+        latestBuildNumber: 16,
+        downloadUrl: 'https://example.com/app.apk',
+        releaseNotes: 'تحسينات جديدة',
+        assetSizeBytes: 120 * 1024 * 1024,
+      );
+
+      await tester.pumpWidget(QuranAiApp(appState: appState));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(
+        find.textContaining('يعمل التحديث في الخلفية داخل التطبيق'),
+        findsOneWidget,
+      );
+      expect(find.text('تحديث الآن'), findsOneWidget);
+
+      await tester.tap(find.text('تحديث الآن'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(fakeUpdate.downloadStarted, isTrue);
+    });
   });
+}
+
+class _FakeUpdateService extends AppUpdateService {
+  bool downloadStarted = false;
+
+  @override
+  Future<void> downloadAndInstallUpdate(
+    AppUpdateInfo info, {
+    void Function(double progress)? onProgress,
+  }) async {
+    downloadStarted = true;
+    onProgress?.call(0.5);
+  }
 }
