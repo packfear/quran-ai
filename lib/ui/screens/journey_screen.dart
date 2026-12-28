@@ -243,12 +243,19 @@ class JourneyScreen extends StatelessWidget {
                           TextStyle(fontSize: 11, color: AppColors.textMuted),
                     ),
                     const SizedBox(width: 6),
-                    for (final c in [
-                      AppColors.surfaceElevated,
-                      const Color(0xFF284839),
-                      const Color(0xFF498468),
-                      AppColors.mint,
-                    ])
+                    for (final c in AppColors.isDark
+                        ? [
+                            AppColors.surfaceElevated,
+                            const Color(0xFF284839),
+                            const Color(0xFF498468),
+                            AppColors.mint,
+                          ]
+                        : [
+                            AppColors.surfaceElevated,
+                            const Color(0xFFC8E4D5),
+                            const Color(0xFF6FAF8E),
+                            AppColors.mint,
+                          ])
                       Container(
                         width: 12,
                         height: 12,
@@ -305,6 +312,14 @@ class JourneyScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
+          // Weekly Accuracy Trend Chart
+          _WeeklyAccuracyCard(history: state.weeklyAccuracyHistory),
+          const SizedBox(height: 14),
+
+          // Top Mistake Surahs Card
+          _TopMistakesCard(state: state),
+          const SizedBox(height: 14),
+
           // 4 Summary Cards
           Row(
             children: [
@@ -347,7 +362,9 @@ class JourneyScreen extends StatelessWidget {
                   icon: Icons.track_changes_rounded,
                   iconColor: AppColors.gold,
                   iconBg: AppColors.goldDim,
-                  value: '${state.accuracyPercent.round()}%',
+                  value: state.hasAccuracyData
+                      ? '${state.accuracyPercent.round()}%'
+                      : '—',
                   label: 'الدقة',
                 ),
               ),
@@ -449,20 +466,32 @@ class _ActivityHeatmap extends StatelessWidget {
                 if (mins <= 0) {
                   color = AppColors.surfaceElevated;
                 } else if (mins < 5) {
-                  color = const Color(0xFF3E6352);
+                  color = AppColors.isDark
+                      ? const Color(0xFF3E6352)
+                      : const Color(0xFFC8E4D5);
                 } else if (mins < 10) {
-                  color = const Color(0xFF5FA383);
+                  color = AppColors.isDark
+                      ? const Color(0xFF5FA383)
+                      : const Color(0xFF6FAF8E);
                 } else {
                   color = AppColors.mint;
                 }
 
-                return Container(
-                  width: cellSize,
-                  height: cellSize,
-                  margin: const EdgeInsets.only(bottom: 4),
-                  decoration: BoxDecoration(
-                    color: color,
-                    borderRadius: BorderRadius.circular(3.5),
+                final tooltipText = mins > 0
+                    ? '$key: $mins دقيقة'
+                    : '$key: لا يوجد نشاط';
+
+                return Tooltip(
+                  message: tooltipText,
+                  triggerMode: TooltipTriggerMode.tap,
+                  child: Container(
+                    width: cellSize,
+                    height: cellSize,
+                    margin: const EdgeInsets.only(bottom: 4),
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(3.5),
+                    ),
                   ),
                 );
               }),
@@ -1016,3 +1045,292 @@ class _SmartGoalsSection extends StatelessWidget {
   }
 }
 
+
+class _WeeklyAccuracyCard extends StatelessWidget {
+  final Map<String, WeeklyAccuracyStats> history;
+
+  const _WeeklyAccuracyCard({required this.history});
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final weeks = <MapEntry<String, WeeklyAccuracyStats?>>[];
+    for (var i = 7; i >= 0; i--) {
+      final dt = now.subtract(Duration(days: i * 7));
+      final key = SmartGoal.periodKeyFor(SmartGoalFrequency.weekly, dt);
+      final monday = dt.subtract(Duration(days: dt.weekday - 1));
+      final label = '${monday.day}/${monday.month}';
+      weeks.add(MapEntry(label, history[key]));
+    }
+    final hasAny = weeks.any((w) => w.value != null && w.value!.totalWords > 0);
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.trending_up_rounded, color: AppColors.mint, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'تطور الدقة الأسبوعي',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'نسبة الكلمات الصحيحة — آخر 8 أسابيع',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 18),
+          if (!hasAny)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                'ابدأ أول جلسة تسميع ليظهر هنا منحنى تطور دقتك أسبوعياً.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              height: 130,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: CustomPaint(
+                      size: Size.infinite,
+                      painter: _WeeklyAccuracyPainter(
+                        values: weeks
+                            .map((w) => w.value?.accuracyPercent)
+                            .toList(),
+                        lineColor: AppColors.mint,
+                        gridColor: AppColors.border,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: weeks.map((w) {
+                      return Text(
+                        w.key,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.textMuted,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeeklyAccuracyPainter extends CustomPainter {
+  final List<double?> values;
+  final Color lineColor;
+  final Color gridColor;
+
+  _WeeklyAccuracyPainter({
+    required this.values,
+    required this.lineColor,
+    required this.gridColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+    for (final ratio in [0.0, 0.5, 1.0]) {
+      final y = size.height * (1 - ratio);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    final points = <Offset>[];
+    final count = values.length;
+    for (var i = 0; i < count; i++) {
+      final val = values[i];
+      if (val == null) continue;
+      final x = count <= 1 ? size.width / 2 : (i / (count - 1)) * size.width;
+      final y = size.height * (1 - (val / 100.0).clamp(0.0, 1.0));
+      points.add(Offset(x, y));
+    }
+    if (points.isEmpty) return;
+
+    final linePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 2.6
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    if (points.length >= 2) {
+      final path = Path()..moveTo(points.first.dx, points.first.dy);
+      for (var i = 1; i < points.length; i++) {
+        path.lineTo(points[i].dx, points[i].dy);
+      }
+      canvas.drawPath(path, linePaint);
+    }
+
+    final dotPaint = Paint()..color = lineColor;
+    for (final p in points) {
+      canvas.drawCircle(p, 4.2, dotPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WeeklyAccuracyPainter oldDelegate) {
+    return oldDelegate.values != values || oldDelegate.lineColor != lineColor;
+  }
+}
+
+class _TopMistakesCard extends StatelessWidget {
+  final AppState state;
+
+  const _TopMistakesCard({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final items = state.topMistakeSurahs;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.analytics_outlined, color: AppColors.gold, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'أكثر السور احتياجاً للمراجعة',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (items.isEmpty)
+            Text(
+              'لا توجد أخطاء مسجّلة حتى الآن — واصل تلاوتك!',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
+            )
+          else
+            for (final item in items) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${item.count} خطأ',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.error,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.surahName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                          if (item.topAyahNumber != null)
+                            Text(
+                              'أكثر آية تكرر فيها الخطأ: الآية ${item.topAyahNumber}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        final surah = state.repository.getSurah(item.surahId);
+                        if (surah != null) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ReaderScreen(
+                                surah: surah,
+                                initialAyahNumber: item.topAyahNumber ?? 1,
+                                initialMode: ReaderMode.reciteAi,
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      child: const Text('تدرّب'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+        ],
+      ),
+    );
+  }
+}

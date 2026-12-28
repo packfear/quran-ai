@@ -5,7 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/app_update_service.dart';
+import 'package:quran_ai/data/services/backup_service.dart';
 import 'package:quran_ai/data/services/groq_whisper_service.dart';
+import 'package:quran_ai/data/services/notification_service.dart';
 import 'package:quran_ai/data/services/tafsir_service.dart';
 import 'package:quran_ai/data/services/voice_calibration_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
@@ -28,6 +30,7 @@ class AppState extends ChangeNotifier {
   final GroqWhisperService groqService;
   final AppUpdateService updateService;
   final TafsirService tafsirService;
+  final NotificationService notificationService;
 
   bool isInitialized = false;
   bool whisperModelReady = false;
@@ -56,24 +59,30 @@ class AppState extends ChangeNotifier {
   String? updateStatusMessage;
   String? dismissedUpdateTag;
 
-  // Reading / Wird state (defaults match reference screenshots: Al-Baqarah, Ayah 1, Page 2)
+  // Reading / Wird state (defaults match Al-Baqarah, Ayah 1, Page 2)
   int lastSurahId = 2;
   int lastAyahNumber = 1;
   int lastPage = 2;
 
-  // Progress & Journey stats
-  int currentStreak = 1;
-  int bestStreak = 1;
+  // Progress & Journey stats (all start at 0 for new users)
+  int currentStreak = 0;
+  int bestStreak = 0;
   int dailyGoalMinutes = 10;
-  int todayMinutes = 4;
-  int weeklyAyahsCount = 10;
-  int totalMinutes = 4;
-  int activeDaysCount = 1;
-  int correctWordsCount = 45;
-  int totalAttemptedWords = 45;
+  int todayMinutes = 0;
+  int weeklyAyahsCount = 0;
+  int totalMinutes = 0;
+  int activeDaysCount = 0;
+  int correctWordsCount = 0;
+  int totalAttemptedWords = 0;
 
   /// ISO date (yyyy-MM-dd) -> minutes recited
   Map<String, int> dailyActivityMinutes = {};
+
+  /// Week key (w-yyyy-MM-dd) -> accuracy counts
+  Map<String, WeeklyAccuracyStats> weeklyAccuracyHistory = {};
+
+  /// Cumulative mistake counts keyed by `surahId:ayahNumber:surahName`
+  Map<String, int> mistakeCounts = {};
 
   // Preferences
   QuranRiwayah riwayah = QuranRiwayah.hafs;
@@ -84,6 +93,8 @@ class AppState extends ChangeNotifier {
   TarteelModelVariant tarteelModelVariant = TarteelModelVariant.tiny;
   String groqApiKey = '';
   ThemeMode themeMode = ThemeMode.system;
+  bool tajweedEnabled = false;
+  ReminderSettings reminderSettings = const ReminderSettings();
 
   // Mistakes, Bookmarks, Smart Goals & Recent Reads
   List<MistakeRecord> mistakes = [];
@@ -97,13 +108,17 @@ class AppState extends ChangeNotifier {
     GroqWhisperService? groqService,
     AppUpdateService? updateService,
     TafsirService? tafsirService,
+    NotificationService? notificationService,
   })  : whisperService = whisperService ?? WhisperQuranService(),
         groqService = groqService ?? GroqWhisperService(),
         updateService = updateService ?? AppUpdateService(),
-        tafsirService = tafsirService ?? TafsirService();
+        tafsirService = tafsirService ?? TafsirService(),
+        notificationService = notificationService ?? NotificationService();
+
+  bool get hasAccuracyData => totalAttemptedWords > 0;
 
   double get accuracyPercent {
-    if (totalAttemptedWords == 0) return 100.0;
+    if (totalAttemptedWords == 0) return 0.0;
     return ((correctWordsCount / totalAttemptedWords) * 100).clamp(0.0, 100.0);
   }
 
@@ -148,15 +163,15 @@ class AppState extends ChangeNotifier {
     lastAyahNumber = prefs.getInt('lastAyahNumber') ?? 1;
     lastPage = prefs.getInt('lastPage') ?? 2;
 
-    currentStreak = prefs.getInt('currentStreak') ?? 1;
-    bestStreak = prefs.getInt('bestStreak') ?? 1;
+    currentStreak = prefs.getInt('currentStreak') ?? 0;
+    bestStreak = prefs.getInt('bestStreak') ?? 0;
     dailyGoalMinutes = prefs.getInt('dailyGoalMinutes') ?? 10;
-    todayMinutes = prefs.getInt('todayMinutes') ?? 4;
-    weeklyAyahsCount = prefs.getInt('weeklyAyahsCount') ?? 10;
-    totalMinutes = prefs.getInt('totalMinutes') ?? 4;
-    activeDaysCount = prefs.getInt('activeDaysCount') ?? 1;
-    correctWordsCount = prefs.getInt('correctWordsCount') ?? 45;
-    totalAttemptedWords = prefs.getInt('totalAttemptedWords') ?? 45;
+    todayMinutes = prefs.getInt('todayMinutes') ?? 0;
+    weeklyAyahsCount = prefs.getInt('weeklyAyahsCount') ?? 0;
+    totalMinutes = prefs.getInt('totalMinutes') ?? 0;
+    activeDaysCount = prefs.getInt('activeDaysCount') ?? 0;
+    correctWordsCount = prefs.getInt('correctWordsCount') ?? 0;
+    totalAttemptedWords = prefs.getInt('totalAttemptedWords') ?? 0;
 
     final riwayahIdx = prefs.getInt('riwayah') ?? 0;
     riwayah = QuranRiwayah
@@ -181,14 +196,53 @@ class AppState extends ChangeNotifier {
     groqApiKey = prefs.getString('groqApiKey') ?? '';
     final themeIdx = prefs.getInt('themeMode') ?? ThemeMode.system.index;
     themeMode = ThemeMode.values[themeIdx.clamp(0, ThemeMode.values.length - 1)];
+    tajweedEnabled = prefs.getBool('tajweedEnabled') ?? false;
+
+    final reminderStr = prefs.getString('reminderSettings');
+    if (reminderStr != null) {
+      try {
+        reminderSettings = ReminderSettings.fromJson(
+          jsonDecode(reminderStr) as Map<String, dynamic>,
+        );
+      } catch (_) {
+        reminderSettings = const ReminderSettings();
+      }
+    }
 
     final activityStr = prefs.getString('dailyActivityMinutes');
     if (activityStr != null) {
       final decoded = jsonDecode(activityStr) as Map<String, dynamic>;
       dailyActivityMinutes =
           decoded.map((k, v) => MapEntry(k, (v as num).toInt()));
+      // Keep todayMinutes accurate when calendar day rolls over
+      todayMinutes = dailyActivityMinutes[_dateKey(DateTime.now())] ?? 0;
     } else {
-      dailyActivityMinutes[_dateKey(DateTime.now())] = todayMinutes;
+      dailyActivityMinutes = {};
+    }
+
+    final accuracyStr = prefs.getString('weeklyAccuracyHistory');
+    if (accuracyStr != null) {
+      try {
+        final decoded = jsonDecode(accuracyStr) as Map<String, dynamic>;
+        weeklyAccuracyHistory = decoded.map(
+          (k, v) => MapEntry(
+            k,
+            WeeklyAccuracyStats.fromJson(v as Map<String, dynamic>),
+          ),
+        );
+      } catch (_) {
+        weeklyAccuracyHistory = {};
+      }
+    }
+
+    final mistakeCountsStr = prefs.getString('mistakeCounts');
+    if (mistakeCountsStr != null) {
+      try {
+        final decoded = jsonDecode(mistakeCountsStr) as Map<String, dynamic>;
+        mistakeCounts = decoded.map((k, v) => MapEntry(k, (v as num).toInt()));
+      } catch (_) {
+        mistakeCounts = {};
+      }
     }
 
     final mistakesStr = prefs.getString('mistakes');
@@ -281,6 +335,7 @@ class AppState extends ChangeNotifier {
       }
       currentAppVersion = await updateService.getCurrentVersionLabel();
       unawaited(checkForUpdates(silent: true));
+      unawaited(syncReminders());
     }
     isInitialized = true;
     notifyListeners();
@@ -412,7 +467,8 @@ class AppState extends ChangeNotifier {
     todayMinutes += minutesSpent;
     totalMinutes += minutesSpent;
 
-    final todayKey = _dateKey(DateTime.now());
+    final now = DateTime.now();
+    final todayKey = _dateKey(now);
     final hadToday = dailyActivityMinutes.containsKey(todayKey) &&
         (dailyActivityMinutes[todayKey] ?? 0) > 0;
     dailyActivityMinutes[todayKey] =
@@ -425,6 +481,16 @@ class AppState extends ChangeNotifier {
       }
     }
 
+    if (totalWords > 0) {
+      final weekKey = SmartGoal.periodKeyFor(SmartGoalFrequency.weekly, now);
+      final prev = weeklyAccuracyHistory[weekKey] ??
+          const WeeklyAccuracyStats(correctWords: 0, totalWords: 0);
+      weeklyAccuracyHistory[weekKey] = WeeklyAccuracyStats(
+        correctWords: prev.correctWords + correctWords,
+        totalWords: prev.totalWords + totalWords,
+      );
+    }
+
     for (final m in newMistakes) {
       final exists = mistakes.any((existing) =>
           existing.surahId == m.surahId &&
@@ -434,10 +500,65 @@ class AppState extends ChangeNotifier {
       if (!exists) {
         mistakes.insert(0, m);
       }
+      final countKey = '${m.surahId}:${m.ayahNumber}:${m.surahName}';
+      mistakeCounts[countKey] = (mistakeCounts[countKey] ?? 0) + 1;
     }
 
     notifyListeners();
     await _persistStats();
+    unawaited(syncReminders());
+  }
+
+  /// Returns top surahs ranked by cumulative mistake count.
+  List<SurahMistakeSummary> get topMistakeSurahs {
+    final bySurah = <int, int>{};
+    final names = <int, String>{};
+    final ayahCounts = <int, Map<int, int>>{};
+
+    void addEntry(int surahId, String surahName, int ayahNumber, int count) {
+      bySurah[surahId] = (bySurah[surahId] ?? 0) + count;
+      names[surahId] = surahName;
+      final map = ayahCounts.putIfAbsent(surahId, () => {});
+      map[ayahNumber] = (map[ayahNumber] ?? 0) + count;
+    }
+
+    if (mistakeCounts.isNotEmpty) {
+      for (final entry in mistakeCounts.entries) {
+        final parts = entry.key.split(':');
+        if (parts.length < 3) continue;
+        final surahId = int.tryParse(parts[0]);
+        final ayahNum = int.tryParse(parts[1]);
+        final surahName = parts.sublist(2).join(':');
+        if (surahId == null || ayahNum == null) continue;
+        addEntry(surahId, surahName, ayahNum, entry.value);
+      }
+    } else {
+      for (final m in mistakes) {
+        addEntry(m.surahId, m.surahName, m.ayahNumber, 1);
+      }
+    }
+
+    final list = bySurah.entries.map((entry) {
+      final ayahs = ayahCounts[entry.key];
+      int? topAyah;
+      var maxCount = -1;
+      if (ayahs != null) {
+        for (final a in ayahs.entries) {
+          if (a.value > maxCount) {
+            maxCount = a.value;
+            topAyah = a.key;
+          }
+        }
+      }
+      return SurahMistakeSummary(
+        surahId: entry.key,
+        surahName: names[entry.key] ?? 'سورة ${entry.key}',
+        count: entry.value,
+        topAyahNumber: topAyah,
+      );
+    }).toList();
+    list.sort((a, b) => b.count.compareTo(a.count));
+    return list.take(5).toList();
   }
 
   Future<void> resolveMistake(String id) async {
@@ -448,6 +569,58 @@ class AppState extends ChangeNotifier {
       'mistakes',
       jsonEncode(mistakes.map((m) => m.toJson()).toList()),
     );
+    unawaited(syncReminders());
+  }
+
+  BookmarkItem? getBookmark(int surahId, int ayahNumber) {
+    for (final b in bookmarks) {
+      if (b.surahId == surahId && b.ayahNumber == ayahNumber) return b;
+    }
+    return null;
+  }
+
+  Future<void> saveBookmark({
+    required Surah surah,
+    required Ayah ayah,
+    required BookmarkCategory category,
+    String? note,
+  }) async {
+    final trimmedNote = note?.trim();
+    final normalizedNote =
+        (trimmedNote == null || trimmedNote.isEmpty) ? null : trimmedNote;
+    final existingIdx = bookmarks.indexWhere(
+      (b) => b.surahId == surah.id && b.ayahNumber == ayah.numberInSurah,
+    );
+    if (existingIdx >= 0) {
+      bookmarks[existingIdx] = bookmarks[existingIdx].copyWith(
+        category: category,
+        note: normalizedNote,
+        clearNote: normalizedNote == null,
+      );
+    } else {
+      bookmarks.insert(
+        0,
+        BookmarkItem(
+          surahId: surah.id,
+          surahName: surah.name,
+          ayahNumber: ayah.numberInSurah,
+          page: ayah.page,
+          category: category,
+          note: normalizedNote,
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+    notifyListeners();
+    await _persistBookmarks();
+  }
+
+  Future<void> removeBookmark(int surahId, int ayahNumber) async {
+    bookmarks.removeWhere(
+      (b) => b.surahId == surahId && b.ayahNumber == ayahNumber,
+    );
+    notifyListeners();
+    await _persistBookmarks();
   }
 
   Future<void> toggleBookmark({
@@ -472,6 +645,10 @@ class AppState extends ChangeNotifier {
       );
     }
     notifyListeners();
+    await _persistBookmarks();
+  }
+
+  Future<void> _persistBookmarks() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       'bookmarks',
@@ -535,6 +712,238 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('themeMode', mode.index);
+  }
+
+  Future<void> setTajweedEnabled(bool enabled) async {
+    tajweedEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('tajweedEnabled', enabled);
+  }
+
+  Future<void> updateReminderSettings(
+    ReminderSettings newSettings, {
+    bool requestPermissionIfEnabling = true,
+  }) async {
+    final enablingAny = (!reminderSettings.dailyEnabled &&
+            newSettings.dailyEnabled) ||
+        (!reminderSettings.fridayKahfEnabled &&
+            newSettings.fridayKahfEnabled) ||
+        (!reminderSettings.weeklyReviewEnabled &&
+            newSettings.weeklyReviewEnabled);
+    if (requestPermissionIfEnabling && enablingAny) {
+      await notificationService.requestPermissions();
+    }
+    reminderSettings = newSettings;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'reminderSettings',
+      jsonEncode(reminderSettings.toJson()),
+    );
+    await syncReminders();
+  }
+
+  Future<void> sendTestNotification() async {
+    await notificationService.requestPermissions();
+    await notificationService.showTestNotification();
+  }
+
+  Future<void> syncReminders() async {
+    final hasKahfGoal = smartGoals.any(
+      (g) => g.targetSurahId == 18 && g.frequency == SmartGoalFrequency.friday,
+    );
+    await notificationService.syncGoalReminders(
+      settings: reminderSettings,
+      dailyGoalMetToday:
+          dailyGoalMinutes > 0 && todayMinutes >= dailyGoalMinutes,
+      currentStreak: currentStreak,
+      mistakesCount: mistakes.length,
+      hasKahfGoal: hasKahfGoal,
+    );
+  }
+
+  /// Exports all user progress, bookmarks, goals, mistakes, and preferences as JSON.
+  String exportBackupJson() {
+    final data = <String, dynamic>{
+      'lastSurahId': lastSurahId,
+      'lastAyahNumber': lastAyahNumber,
+      'lastPage': lastPage,
+      'currentStreak': currentStreak,
+      'bestStreak': bestStreak,
+      'dailyGoalMinutes': dailyGoalMinutes,
+      'todayMinutes': todayMinutes,
+      'weeklyAyahsCount': weeklyAyahsCount,
+      'totalMinutes': totalMinutes,
+      'activeDaysCount': activeDaysCount,
+      'correctWordsCount': correctWordsCount,
+      'totalAttemptedWords': totalAttemptedWords,
+      'dailyActivityMinutes': dailyActivityMinutes,
+      'weeklyAccuracyHistory': weeklyAccuracyHistory.map(
+        (k, v) => MapEntry(k, v.toJson()),
+      ),
+      'mistakeCounts': mistakeCounts,
+      'riwayah': riwayah.index,
+      'selectedReciterId': selectedReciterId,
+      'quranFontSize': quranFontSize,
+      'mushafDisplayMode': mushafDisplayMode.index,
+      'recitationEngine': recitationEngine.index,
+      'tarteelModelVariant': tarteelModelVariant.index,
+      'themeMode': themeMode.index,
+      'tajweedEnabled': tajweedEnabled,
+      'selectedTafsirId': selectedTafsirId,
+      'reminderSettings': reminderSettings.toJson(),
+      'mistakes': mistakes.map((m) => m.toJson()).toList(),
+      'bookmarks': bookmarks.map((b) => b.toJson()).toList(),
+      'smartGoals': smartGoals.map((g) => g.toJson()).toList(),
+      'recentReads': recentReads.map((r) => r.toJson()).toList(),
+    };
+    return BackupService.encodeBackup(data);
+  }
+
+  /// Restores state and SharedPreferences from a validated JSON backup.
+  Future<BackupPreview> importBackupJson(
+    String rawJson, {
+    bool syncNotifications = true,
+  }) async {
+    final preview = BackupService.parseAndValidate(rawJson);
+    final data = preview.data;
+
+    lastSurahId = (data['lastSurahId'] as num?)?.toInt() ?? lastSurahId;
+    lastAyahNumber =
+        (data['lastAyahNumber'] as num?)?.toInt() ?? lastAyahNumber;
+    lastPage = (data['lastPage'] as num?)?.toInt() ?? lastPage;
+
+    currentStreak = (data['currentStreak'] as num?)?.toInt() ?? 0;
+    bestStreak = (data['bestStreak'] as num?)?.toInt() ?? 0;
+    dailyGoalMinutes = (data['dailyGoalMinutes'] as num?)?.toInt() ?? 10;
+    weeklyAyahsCount = (data['weeklyAyahsCount'] as num?)?.toInt() ?? 0;
+    totalMinutes = (data['totalMinutes'] as num?)?.toInt() ?? 0;
+    activeDaysCount = (data['activeDaysCount'] as num?)?.toInt() ?? 0;
+    correctWordsCount = (data['correctWordsCount'] as num?)?.toInt() ?? 0;
+    totalAttemptedWords = (data['totalAttemptedWords'] as num?)?.toInt() ?? 0;
+
+    final activityRaw = data['dailyActivityMinutes'];
+    if (activityRaw is Map) {
+      dailyActivityMinutes = activityRaw.map(
+        (k, v) => MapEntry(k.toString(), (v as num).toInt()),
+      );
+    } else {
+      dailyActivityMinutes = {};
+    }
+    todayMinutes = dailyActivityMinutes[_dateKey(DateTime.now())] ?? 0;
+
+    final accuracyRaw = data['weeklyAccuracyHistory'];
+    if (accuracyRaw is Map) {
+      weeklyAccuracyHistory = accuracyRaw.map(
+        (k, v) => MapEntry(
+          k.toString(),
+          WeeklyAccuracyStats.fromJson(v as Map<String, dynamic>),
+        ),
+      );
+    } else {
+      weeklyAccuracyHistory = {};
+    }
+
+    final mistakeCountsRaw = data['mistakeCounts'];
+    if (mistakeCountsRaw is Map) {
+      mistakeCounts = mistakeCountsRaw.map(
+        (k, v) => MapEntry(k.toString(), (v as num).toInt()),
+      );
+    } else {
+      mistakeCounts = {};
+    }
+
+    final riwayahIdx = (data['riwayah'] as num?)?.toInt() ?? riwayah.index;
+    riwayah = QuranRiwayah
+        .values[riwayahIdx.clamp(0, QuranRiwayah.values.length - 1)];
+    selectedReciterId =
+        data['selectedReciterId'] as String? ?? selectedReciterId;
+    quranFontSize =
+        (data['quranFontSize'] as num?)?.toDouble() ?? quranFontSize;
+    final mushafIdx =
+        (data['mushafDisplayMode'] as num?)?.toInt() ?? mushafDisplayMode.index;
+    mushafDisplayMode = MushafDisplayMode
+        .values[mushafIdx.clamp(0, MushafDisplayMode.values.length - 1)];
+    final engineIdx =
+        (data['recitationEngine'] as num?)?.toInt() ?? recitationEngine.index;
+    recitationEngine = RecitationEngine
+        .values[engineIdx.clamp(0, RecitationEngine.values.length - 1)];
+    final variantIdx = (data['tarteelModelVariant'] as num?)?.toInt() ??
+        tarteelModelVariant.index;
+    tarteelModelVariant = TarteelModelVariant
+        .values[variantIdx.clamp(0, TarteelModelVariant.values.length - 1)];
+    final themeIdx = (data['themeMode'] as num?)?.toInt() ?? themeMode.index;
+    themeMode = ThemeMode.values[themeIdx.clamp(0, ThemeMode.values.length - 1)];
+    tajweedEnabled = data['tajweedEnabled'] as bool? ?? tajweedEnabled;
+    selectedTafsirId = data['selectedTafsirId'] as String? ?? selectedTafsirId;
+
+    final reminderRaw = data['reminderSettings'];
+    if (reminderRaw is Map<String, dynamic>) {
+      reminderSettings = ReminderSettings.fromJson(reminderRaw);
+    }
+
+    final mistakesRaw = data['mistakes'];
+    if (mistakesRaw is List) {
+      mistakes = mistakesRaw
+          .map((e) => MistakeRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+
+    final bookmarksRaw = data['bookmarks'];
+    if (bookmarksRaw is List) {
+      bookmarks = bookmarksRaw
+          .map((e) => BookmarkItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+
+    final goalsRaw = data['smartGoals'];
+    if (goalsRaw is List) {
+      smartGoals = goalsRaw
+          .map((e) => SmartGoal.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+
+    final recentRaw = data['recentReads'];
+    if (recentRaw is List) {
+      recentReads = recentRaw
+          .map((e) => RecentReadItem.fromJson(e as Map<String, dynamic>))
+          .take(5)
+          .toList();
+    }
+
+    // Persist everything cleanly
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('lastSurahId', lastSurahId);
+    await prefs.setInt('lastAyahNumber', lastAyahNumber);
+    await prefs.setInt('lastPage', lastPage);
+    await prefs.setInt('dailyGoalMinutes', dailyGoalMinutes);
+    await prefs.setDouble('quranFontSize', quranFontSize);
+    await prefs.setInt('riwayah', riwayah.index);
+    await prefs.setString('selectedReciterId', selectedReciterId);
+    await prefs.setInt('mushafDisplayMode', mushafDisplayMode.index);
+    await prefs.setInt('recitationEngine', recitationEngine.index);
+    await prefs.setInt('tarteelModelVariant', tarteelModelVariant.index);
+    await prefs.setInt('themeMode', themeMode.index);
+    await prefs.setBool('tajweedEnabled', tajweedEnabled);
+    await prefs.setString('selectedTafsirId', selectedTafsirId);
+    await prefs.setString(
+      'reminderSettings',
+      jsonEncode(reminderSettings.toJson()),
+    );
+    await prefs.setString(
+      'recentReads',
+      jsonEncode(recentReads.map((e) => e.toJson()).toList()),
+    );
+    await _persistStats();
+    await _persistBookmarks();
+    await _persistSmartGoals();
+
+    notifyListeners();
+    if (syncNotifications) {
+      unawaited(syncReminders());
+    }
+    return preview;
   }
 
   int completedGoalsCount([DateTime? now]) {
@@ -709,6 +1118,16 @@ class AppState extends ChangeNotifier {
     await prefs.setString(
       'mistakes',
       jsonEncode(mistakes.map((m) => m.toJson()).toList()),
+    );
+    await prefs.setString(
+      'weeklyAccuracyHistory',
+      jsonEncode(
+        weeklyAccuracyHistory.map((k, v) => MapEntry(k, v.toJson())),
+      ),
+    );
+    await prefs.setString(
+      'mistakeCounts',
+      jsonEncode(mistakeCounts),
     );
   }
 

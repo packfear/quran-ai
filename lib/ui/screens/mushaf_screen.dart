@@ -9,6 +9,7 @@ import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/reader_screen.dart';
+import 'package:quran_ai/ui/widgets/bookmark_note_sheet.dart';
 
 class MushafScreen extends StatefulWidget {
   const MushafScreen({super.key});
@@ -21,6 +22,7 @@ class _MushafScreenState extends State<MushafScreen> {
   final TextEditingController _searchController = TextEditingController();
   int _selectedSegment = 0; // 0 = السور, 1 = الأجزاء, 2 = العلامات
   String _query = '';
+  BookmarkCategory? _selectedBookmarkCategory;
 
   @override
   void dispose() {
@@ -435,20 +437,20 @@ class _MushafScreenState extends State<MushafScreen> {
     if (state.bookmarks.isEmpty) {
       return Center(
         child: Padding(
-          padding: EdgeInsets.all(32),
+          padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.bookmark_border_rounded,
                   size: 44, color: AppColors.textMuted),
-              SizedBox(height: 12),
-              Text(
+              const SizedBox(height: 12),
+              const Text(
                 'لا توجد علامات مرجعية بعد',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
-              SizedBox(height: 6),
+              const SizedBox(height: 6),
               Text(
-                'اضغط على أيقونة العلامة بجانب أي آية أثناء القراءة لحفظها هنا.',
+                'اضغط على أيقونة العلامة بجانب أي آية أثناء القراءة لحفظها مع تصنيف وملاحظة.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
               ),
@@ -458,45 +460,184 @@ class _MushafScreenState extends State<MushafScreen> {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-      itemCount: state.bookmarks.length,
-      separatorBuilder: (_, _) =>
-          Divider(color: AppColors.border, height: 1),
-      itemBuilder: (context, index) {
-        final bm = state.bookmarks[index];
-        final surah = state.repository.getSurah(bm.surahId);
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(vertical: 6),
-          leading: Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: AppColors.goldDim,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(Icons.bookmark_rounded, color: AppColors.gold),
+    final filtered = _selectedBookmarkCategory == null
+        ? state.bookmarks
+        : state.bookmarks
+            .where((b) => b.category == _selectedBookmarkCategory)
+            .toList();
+
+    return Column(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+          child: Row(
+            children: [
+              ChoiceChip(
+                label: Text('الكل (${state.bookmarks.length})'),
+                selected: _selectedBookmarkCategory == null,
+                selectedColor: AppColors.mint,
+                labelStyle: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: _selectedBookmarkCategory == null
+                      ? AppColors.background
+                      : AppColors.textPrimary,
+                ),
+                onSelected: (_) =>
+                    setState(() => _selectedBookmarkCategory = null),
+              ),
+              const SizedBox(width: 8),
+              for (final cat in BookmarkCategory.values) ...[
+                ChoiceChip(
+                  label: Text(cat.label),
+                  selected: _selectedBookmarkCategory == cat,
+                  selectedColor: bookmarkCategoryColor(cat),
+                  labelStyle: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: _selectedBookmarkCategory == cat
+                        ? AppColors.background
+                        : AppColors.textPrimary,
+                  ),
+                  onSelected: (_) =>
+                      setState(() => _selectedBookmarkCategory = cat),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
           ),
-          title: Text(
-            bm.surahName,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          subtitle: Text(
-            'الآية ${bm.ayahNumber} • الصفحة ${bm.page}',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
-          ),
-          onTap: surah == null
-              ? null
-              : () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => ReaderScreen(
-                        surah: surah,
-                        initialAyahNumber: bm.ayahNumber,
-                      ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Text(
+                    'لا توجد علامات في تصنيف «${_selectedBookmarkCategory!.label}»',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 13.5,
                     ),
                   ),
-        );
-      },
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) =>
+                      Divider(color: AppColors.border, height: 1),
+                  itemBuilder: (context, index) {
+                    final bm = filtered[index];
+                    final surah = state.repository.getSurah(bm.surahId);
+                    final catColor = bookmarkCategoryColor(bm.category);
+                    Ayah? ayahObj;
+                    if (surah != null) {
+                      for (final a in surah.ayahs) {
+                        if (a.numberInSurah == bm.ayahNumber) {
+                          ayahObj = a;
+                          break;
+                        }
+                      }
+                    }
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                      leading: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: catColor.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          bookmarkCategoryIcon(bm.category),
+                          color: catColor,
+                          size: 20,
+                        ),
+                      ),
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              bm.surahName,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: catColor.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              bm.category.label,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: catColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'الآية ${bm.ayahNumber} • الصفحة ${bm.page}',
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                          if (bm.note != null && bm.note!.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              bm.note!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.textPrimary
+                                    .withValues(alpha: 0.85),
+                                fontSize: 12.5,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      trailing: (surah != null && ayahObj != null)
+                          ? IconButton(
+                              tooltip: 'تعديل العلامة',
+                              icon: Icon(
+                                Icons.edit_outlined,
+                                size: 19,
+                                color: AppColors.textMuted,
+                              ),
+                              onPressed: () => showBookmarkNoteSheet(
+                                context,
+                                state,
+                                surah: surah,
+                                ayah: ayahObj!,
+                              ),
+                            )
+                          : null,
+                      onTap: surah == null
+                          ? null
+                          : () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ReaderScreen(
+                                    surah: surah,
+                                    initialAyahNumber: bm.ayahNumber,
+                                  ),
+                                ),
+                              ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }

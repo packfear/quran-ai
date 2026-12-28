@@ -162,11 +162,27 @@ class MistakeRecord {
   }
 }
 
+enum BookmarkCategory {
+  hifz,
+  review,
+  tadabbur,
+  wird;
+
+  String get label => switch (this) {
+        BookmarkCategory.hifz => 'حفظ',
+        BookmarkCategory.review => 'مراجعة',
+        BookmarkCategory.tadabbur => 'تدبر',
+        BookmarkCategory.wird => 'ورد',
+      };
+}
+
 class BookmarkItem {
   final int surahId;
   final String surahName;
   final int ayahNumber;
   final int page;
+  final BookmarkCategory category;
+  final String? note;
   final DateTime createdAt;
 
   const BookmarkItem({
@@ -174,26 +190,174 @@ class BookmarkItem {
     required this.surahName,
     required this.ayahNumber,
     required this.page,
+    this.category = BookmarkCategory.wird,
+    this.note,
     required this.createdAt,
   });
+
+  BookmarkItem copyWith({
+    BookmarkCategory? category,
+    String? note,
+    bool clearNote = false,
+  }) {
+    return BookmarkItem(
+      surahId: surahId,
+      surahName: surahName,
+      ayahNumber: ayahNumber,
+      page: page,
+      category: category ?? this.category,
+      note: clearNote ? null : (note ?? this.note),
+      createdAt: createdAt,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'surahId': surahId,
         'surahName': surahName,
         'ayahNumber': ayahNumber,
         'page': page,
+        'category': category.name,
+        'note': note,
         'createdAt': createdAt.toIso8601String(),
       };
 
   factory BookmarkItem.fromJson(Map<String, dynamic> json) {
+    final catName = json['category'] as String?;
+    final category = BookmarkCategory.values.firstWhere(
+      (e) => e.name == catName,
+      orElse: () => BookmarkCategory.wird,
+    );
     return BookmarkItem(
       surahId: json['surahId'] as int,
       surahName: json['surahName'] as String,
       ayahNumber: json['ayahNumber'] as int,
       page: json['page'] as int,
+      category: category,
+      note: json['note'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
     );
   }
+}
+
+class ReminderSettings {
+  final bool dailyEnabled;
+  final int dailyHour;
+  final int dailyMinute;
+  final bool fridayKahfEnabled;
+  final int fridayHour;
+  final int fridayMinute;
+  final bool weeklyReviewEnabled;
+  final int weeklyWeekday; // DateTime.monday (1) .. DateTime.sunday (7)
+  final int weeklyHour;
+  final int weeklyMinute;
+
+  const ReminderSettings({
+    this.dailyEnabled = false,
+    this.dailyHour = 20,
+    this.dailyMinute = 30,
+    this.fridayKahfEnabled = false,
+    this.fridayHour = 9,
+    this.fridayMinute = 0,
+    this.weeklyReviewEnabled = false,
+    this.weeklyWeekday = DateTime.thursday,
+    this.weeklyHour = 19,
+    this.weeklyMinute = 0,
+  });
+
+  ReminderSettings copyWith({
+    bool? dailyEnabled,
+    int? dailyHour,
+    int? dailyMinute,
+    bool? fridayKahfEnabled,
+    int? fridayHour,
+    int? fridayMinute,
+    bool? weeklyReviewEnabled,
+    int? weeklyWeekday,
+    int? weeklyHour,
+    int? weeklyMinute,
+  }) {
+    return ReminderSettings(
+      dailyEnabled: dailyEnabled ?? this.dailyEnabled,
+      dailyHour: dailyHour ?? this.dailyHour,
+      dailyMinute: dailyMinute ?? this.dailyMinute,
+      fridayKahfEnabled: fridayKahfEnabled ?? this.fridayKahfEnabled,
+      fridayHour: fridayHour ?? this.fridayHour,
+      fridayMinute: fridayMinute ?? this.fridayMinute,
+      weeklyReviewEnabled: weeklyReviewEnabled ?? this.weeklyReviewEnabled,
+      weeklyWeekday: weeklyWeekday ?? this.weeklyWeekday,
+      weeklyHour: weeklyHour ?? this.weeklyHour,
+      weeklyMinute: weeklyMinute ?? this.weeklyMinute,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'dailyEnabled': dailyEnabled,
+        'dailyHour': dailyHour,
+        'dailyMinute': dailyMinute,
+        'fridayKahfEnabled': fridayKahfEnabled,
+        'fridayHour': fridayHour,
+        'fridayMinute': fridayMinute,
+        'weeklyReviewEnabled': weeklyReviewEnabled,
+        'weeklyWeekday': weeklyWeekday,
+        'weeklyHour': weeklyHour,
+        'weeklyMinute': weeklyMinute,
+      };
+
+  factory ReminderSettings.fromJson(Map<String, dynamic> json) {
+    return ReminderSettings(
+      dailyEnabled: json['dailyEnabled'] as bool? ?? false,
+      dailyHour: (json['dailyHour'] as num?)?.toInt() ?? 20,
+      dailyMinute: (json['dailyMinute'] as num?)?.toInt() ?? 30,
+      fridayKahfEnabled: json['fridayKahfEnabled'] as bool? ?? false,
+      fridayHour: (json['fridayHour'] as num?)?.toInt() ?? 9,
+      fridayMinute: (json['fridayMinute'] as num?)?.toInt() ?? 0,
+      weeklyReviewEnabled: json['weeklyReviewEnabled'] as bool? ?? false,
+      weeklyWeekday:
+          (json['weeklyWeekday'] as num?)?.toInt() ?? DateTime.thursday,
+      weeklyHour: (json['weeklyHour'] as num?)?.toInt() ?? 19,
+      weeklyMinute: (json['weeklyMinute'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class WeeklyAccuracyStats {
+  final int correctWords;
+  final int totalWords;
+
+  const WeeklyAccuracyStats({
+    required this.correctWords,
+    required this.totalWords,
+  });
+
+  double get accuracyPercent => totalWords == 0
+      ? 0.0
+      : ((correctWords / totalWords) * 100).clamp(0.0, 100.0);
+
+  Map<String, dynamic> toJson() => {
+        'correctWords': correctWords,
+        'totalWords': totalWords,
+      };
+
+  factory WeeklyAccuracyStats.fromJson(Map<String, dynamic> json) {
+    return WeeklyAccuracyStats(
+      correctWords: (json['correctWords'] as num?)?.toInt() ?? 0,
+      totalWords: (json['totalWords'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class SurahMistakeSummary {
+  final int surahId;
+  final String surahName;
+  final int count;
+  final int? topAyahNumber;
+
+  const SurahMistakeSummary({
+    required this.surahId,
+    required this.surahName,
+    required this.count,
+    this.topAyahNumber,
+  });
 }
 
 enum SmartGoalCategory { memorize, review, read }
