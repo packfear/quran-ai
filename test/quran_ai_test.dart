@@ -375,5 +375,64 @@ void main() {
       expect(surahs[2].name, 'سُورَةُ آلِ عِمْرَانَ');
       expect(surahs[5].name, 'سُورَةُ الأَنْعَامِ');
     });
+
+    testWidgets('switching ThemeMode syncs Theme.of(context).brightness and AppColors immediately',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = QuranRepository();
+      repo.loadFromMemory(
+        surahs: const [
+          Surah(
+            id: 2,
+            name: 'سورة البقرة',
+            englishName: 'Al-Baqarah',
+            revelationType: 'Medinan',
+            startPage: 2,
+            ayahs: [
+              Ayah(
+                numberInSurah: 1,
+                globalNumber: 8,
+                text: 'الم',
+                juz: 1,
+                page: 2,
+              ),
+            ],
+          ),
+        ],
+        reciters: const [
+          Reciter(
+            id: 'husary',
+            nameAr: 'محمود خليل الحصري',
+            nameEn: 'Al-Husary',
+            style: 'مرتل',
+            baseUrl: 'https://everyayah.com/data/Husary_128kbps/',
+            riwayah: QuranRiwayah.hafs,
+          ),
+        ],
+      );
+      final appState = AppState(repository: repo);
+      await appState.initialize(skipAssetLoad: true);
+
+      await tester.pumpWidget(QuranAiApp(appState: appState));
+      await tester.pumpAndSettle();
+
+      await appState.setThemeMode(ThemeMode.dark);
+      await tester.pump();
+      final darkScaffoldContext = tester.element(find.byType(Scaffold).first);
+      expect(Theme.of(darkScaffoldContext).brightness, Brightness.dark);
+      expect(AppColors.isDark, isTrue);
+
+      await appState.setThemeMode(ThemeMode.light);
+      await tester.pump();
+      final lightScaffoldContext = tester.element(find.byType(Scaffold).first);
+      expect(Theme.of(lightScaffoldContext).brightness, Brightness.light);
+      expect(AppColors.isDark, isFalse);
+
+      await appState.setThemeMode(ThemeMode.dark);
+      await tester.pump();
+      final backToDarkContext = tester.element(find.byType(Scaffold).first);
+      expect(Theme.of(backToDarkContext).brightness, Brightness.dark);
+      expect(AppColors.isDark, isTrue);
+    });
   });
 }

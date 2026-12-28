@@ -52,15 +52,12 @@ class AppColors {
 }
 
 class AppTheme {
-  static ThemeData darkTheme() {
-    AppColors.syncBrightness(Brightness.dark);
-    return _buildTheme(Brightness.dark);
-  }
+  static final ThemeData _darkTheme = _buildTheme(Brightness.dark);
+  static final ThemeData _lightTheme = _buildTheme(Brightness.light);
 
-  static ThemeData lightTheme() {
-    AppColors.syncBrightness(Brightness.light);
-    return _buildTheme(Brightness.light);
-  }
+  static ThemeData darkTheme() => _darkTheme;
+
+  static ThemeData lightTheme() => _lightTheme;
 
   static ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;

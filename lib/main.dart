@@ -26,12 +26,19 @@ class QuranAiApp extends StatelessWidget {
       value: appState,
       child: Consumer<AppState>(
         builder: (context, state, _) {
+          final effectiveBrightness = switch (state.themeMode) {
+            ThemeMode.light => Brightness.light,
+            ThemeMode.dark => Brightness.dark,
+            ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+          };
+          AppColors.syncBrightness(effectiveBrightness);
           return MaterialApp(
             title: 'Quran AI',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.lightTheme(),
             darkTheme: AppTheme.darkTheme(),
             themeMode: state.themeMode,
+            themeAnimationDuration: Duration.zero,
             locale: const Locale('ar'),
             supportedLocales: const [Locale('ar'), Locale('en')],
             localizationsDelegates: const [
