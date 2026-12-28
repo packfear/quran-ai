@@ -119,111 +119,108 @@ class _TafsirBottomSheetState extends State<_TafsirBottomSheet> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Icon(Icons.menu_book_rounded, color: AppColors.mint, size: 22),
+                    Icon(Icons.menu_book_rounded, color: AppColors.mint, size: 20),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'تفسير ${widget.surah.name} • الآية ${_currentAyah.numberInSurah}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
                     TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       onPressed: () =>
                           setState(() => _showManager = !_showManager),
                       icon: Icon(
                         showDownloadList && hasAnyDownloaded
                             ? Icons.article_outlined
                             : Icons.download_for_offline_outlined,
-                        size: 18,
+                        size: 17,
                       ),
                       label: Text(
                         showDownloadList && hasAnyDownloaded
                             ? 'عرض التفسير'
                             : 'تحميل تفاسير',
-                        style: const TextStyle(fontSize: 12.5),
+                        style: const TextStyle(fontSize: 12),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceElevated,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Text(
-                    '$ayahText ﴿${_currentAyah.numberInSurah}﴾',
-                    textAlign: TextAlign.right,
-                    textDirection: TextDirection.rtl,
-                    style: AppTheme.quranTextStyle(
-                      fontSize: (state.quranFontSize - 3).clamp(18, 24),
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ),
-                if (hasAnyDownloaded) ...[
-                  const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: downloadedEditions.map((edition) {
-                        final selected = edition.id == activeTafsirId;
-                        return Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: ChoiceChip(
-                            label: Text(edition.nameAr),
-                            selected: selected,
-                            selectedColor: AppColors.mint,
-                            labelStyle: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: selected
-                                  ? AppColors.background
-                                  : AppColors.textPrimary,
-                            ),
-                            onSelected: (_) {
-                              state.setSelectedTafsir(edition.id);
-                              if (_showManager) {
-                                setState(() => _showManager = false);
-                              }
-                            },
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 10),
                 Expanded(
                   child: showDownloadList
-                      ? _buildDownloadManager(context, state, scrollController)
+                      ? _buildDownloadManager(
+                          context,
+                          state,
+                          scrollController,
+                          ayahText: ayahText,
+                        )
                       : FutureBuilder<String?>(
                           key: ValueKey(
                             '$activeTafsirId:${widget.surah.id}:${_currentAyah.numberInSurah}',
                           ),
                           future: _ensureTafsirFuture(state, activeTafsirId),
                           builder: (context, snapshot) {
+                            final ayahAndChips = <Widget>[
+                              _buildAyahPreviewCard(state, ayahText),
+                              if (hasAnyDownloaded) ...[
+                                const SizedBox(height: 10),
+                                _buildEditionChips(
+                                  state,
+                                  downloadedEditions,
+                                  activeTafsirId,
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                            ];
+
                             if (snapshot.connectionState ==
                                 ConnectionState.waiting) {
-                              return const Center(
-                                child: CircularProgressIndicator(),
+                              return ListView(
+                                controller: scrollController,
+                                children: [
+                                  ...ayahAndChips,
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 40),
+                                    child: Center(
+                                      child: CircularProgressIndicator(),
+                                    ),
+                                  ),
+                                ],
                               );
                             }
                             final tafsirText = snapshot.data;
                             if (tafsirText == null ||
                                 tafsirText.trim().isEmpty) {
-                              return Center(
-                                child: Text(
-                                  'لم يتم العثور على تفسير لهذه الآية في المصدر المحدد.',
-                                  style: TextStyle(
-                                    color: AppColors.textSecondary,
+                              return ListView(
+                                controller: scrollController,
+                                children: [
+                                  ...ayahAndChips,
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 24,
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        'لم يتم العثور على تفسير لهذه الآية في المصدر المحدد.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                ],
                               );
                             }
                             return Column(
@@ -234,45 +231,99 @@ class _TafsirBottomSheetState extends State<_TafsirBottomSheet> {
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 4,
                                     ),
-                                    child: SelectableText(
-                                      tafsirText,
-                                      textDirection: TextDirection.rtl,
-                                      style: TextStyle(
-                                        fontSize: 15.5,
-                                        height: 1.75,
-                                        color: AppColors.textPrimary,
-                                      ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        ...ayahAndChips,
+                                        SelectableText(
+                                          tafsirText,
+                                          textDirection: TextDirection.rtl,
+                                          style: TextStyle(
+                                            fontSize: 15.5,
+                                            height: 1.75,
+                                            color: AppColors.textPrimary,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
                                 const SizedBox(height: 10),
                                 Row(
                                   children: [
-                                    OutlinedButton.icon(
-                                      onPressed: _ayahIndex > 0
-                                          ? () => setState(() => _ayahIndex--)
-                                          : null,
-                                      icon: const Icon(
-                                        Icons.chevron_left_rounded,
-                                        size: 18,
+                                    Flexible(
+                                      child: OutlinedButton.icon(
+                                        onPressed: _ayahIndex > 0
+                                            ? () => setState(() => _ayahIndex--)
+                                            : null,
+                                        icon: const Icon(
+                                          Icons.chevron_left_rounded,
+                                          size: 17,
+                                        ),
+                                        label: const Text(
+                                          'السابقة',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 8,
+                                          ),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          textStyle: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
                                       ),
-                                      label: const Text('السابقة'),
                                     ),
-                                    const SizedBox(width: 8),
-                                    OutlinedButton.icon(
-                                      onPressed: _ayahIndex <
-                                              widget.surah.ayahs.length - 1
-                                          ? () => setState(() => _ayahIndex++)
-                                          : null,
-                                      icon: const Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 18,
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: OutlinedButton.icon(
+                                        onPressed: _ayahIndex <
+                                                widget.surah.ayahs.length - 1
+                                            ? () => setState(() => _ayahIndex++)
+                                            : null,
+                                        icon: const Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 17,
+                                        ),
+                                        label: const Text(
+                                          'التالية',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 8,
+                                          ),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          textStyle: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
                                       ),
-                                      label: const Text('التالية'),
                                     ),
                                     const Spacer(),
                                     IconButton(
                                       tooltip: 'علامة وملاحظة',
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.all(6),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 36,
+                                        minHeight: 36,
+                                      ),
+                                      iconSize: 20,
                                       onPressed: () => showBookmarkNoteSheet(
                                         context,
                                         state,
@@ -291,6 +342,13 @@ class _TafsirBottomSheetState extends State<_TafsirBottomSheet> {
                                     ),
                                     IconButton(
                                       tooltip: 'مشاركة كبطاقة',
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.all(6),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 36,
+                                        minHeight: 36,
+                                      ),
+                                      iconSize: 20,
                                       onPressed: () => showAyahShareSheet(
                                         context,
                                         state,
@@ -305,6 +363,13 @@ class _TafsirBottomSheetState extends State<_TafsirBottomSheet> {
                                     ),
                                     IconButton(
                                       tooltip: 'نسخ التفسير',
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.all(6),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 36,
+                                        minHeight: 36,
+                                      ),
+                                      iconSize: 20,
                                       onPressed: () {
                                         Clipboard.setData(
                                           ClipboardData(text: tafsirText),
@@ -336,14 +401,71 @@ class _TafsirBottomSheetState extends State<_TafsirBottomSheet> {
     );
   }
 
+  Widget _buildAyahPreviewCard(AppState state, String ayahText) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Text(
+        '$ayahText ﴿${_currentAyah.numberInSurah}﴾',
+        textAlign: TextAlign.right,
+        textDirection: TextDirection.rtl,
+        style: AppTheme.quranTextStyle(
+          fontSize: (state.quranFontSize - 3).clamp(18, 24),
+          color: AppColors.textPrimary,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEditionChips(
+    AppState state,
+    List<TafsirEdition> downloadedEditions,
+    String activeTafsirId,
+  ) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: downloadedEditions.map((edition) {
+          final selected = edition.id == activeTafsirId;
+          return Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: ChoiceChip(
+              label: Text(edition.nameAr),
+              selected: selected,
+              selectedColor: AppColors.mint,
+              labelStyle: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: selected ? AppColors.background : AppColors.textPrimary,
+              ),
+              onSelected: (_) {
+                state.setSelectedTafsir(edition.id);
+                if (_showManager) {
+                  setState(() => _showManager = false);
+                }
+              },
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Widget _buildDownloadManager(
     BuildContext context,
     AppState state,
-    ScrollController scrollController,
-  ) {
+    ScrollController scrollController, {
+    required String ayahText,
+  }) {
     return ListView(
       controller: scrollController,
       children: [
+        _buildAyahPreviewCard(state, ayahText),
+        const SizedBox(height: 12),
         if (state.downloadedTafsirIds.isEmpty)
           Container(
             margin: const EdgeInsets.only(bottom: 12),

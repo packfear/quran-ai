@@ -550,6 +550,10 @@ void main() {
         await appState.refreshDownloadedTafsirs();
       });
 
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
           value: appState,
@@ -582,11 +586,43 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump();
 
+      expect(tester.takeException(), isNull);
       expect(find.textContaining('تفسير سورة البقرة • الآية 1'), findsOneWidget);
       expect(
         find.text('هذه الحروف المقطعة في أوائل السور للتنبيه على إعجاز القرآن.'),
         findsOneWidget,
       );
+
+      final prevRect = tester.getRect(find.text('السابقة'));
+      final nextRect = tester.getRect(find.text('التالية'));
+      final bookmarkRect =
+          tester.getRect(find.byTooltip('علامة وملاحظة'));
+      final shareRect =
+          tester.getRect(find.byTooltip('مشاركة كبطاقة'));
+      final copyRect =
+          tester.getRect(find.byTooltip('نسخ التفسير'));
+
+      // All 5 controls sit within the 360px screen width and on the same row.
+      expect(prevRect.right, lessThanOrEqualTo(360.0));
+      expect(prevRect.left, greaterThanOrEqualTo(0.0));
+      expect(nextRect.right, lessThanOrEqualTo(360.0));
+      expect(nextRect.left, greaterThanOrEqualTo(0.0));
+      expect((prevRect.center.dy - nextRect.center.dy).abs(), lessThan(4.0));
+      expect((prevRect.center.dy - bookmarkRect.center.dy).abs(), lessThan(4.0));
+      expect((prevRect.center.dy - shareRect.center.dy).abs(), lessThan(4.0));
+      expect((prevRect.center.dy - copyRect.center.dy).abs(), lessThan(4.0));
+
+      // Both the ayah card and tafsir text sit inside the same SingleChildScrollView.
+      final ayahScroll = find.ancestor(
+        of: find.textContaining('﴿1﴾'),
+        matching: find.byType(SingleChildScrollView),
+      );
+      final tafsirScroll = find.ancestor(
+        of: find.text('هذه الحروف المقطعة في أوائل السور للتنبيه على إعجاز القرآن.'),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(ayahScroll, findsOneWidget);
+      expect(tafsirScroll, findsOneWidget);
     });
 
     test('VoiceCalibrationService computes adaptive threshold, clamps PCM16 gain, and adapts substitutions', () async {
