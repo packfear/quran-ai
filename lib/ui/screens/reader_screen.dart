@@ -139,23 +139,97 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     _audioService.currentIndexStream.listen((idx) {
       if (idx != null && mounted && idx < _activeSurah.ayahs.length) {
+        final previousPage = _currentPageNumber;
+        final previousAyah = _activeAyahIndex;
+        final ayah = _activeSurah.ayahs[idx];
         setState(() {
           _activeAyahIndex = idx;
-          _currentPageNumber = _activeSurah.ayahs[idx].page;
+          _currentPageNumber = ayah.page;
         });
+        final state = context.read<AppState>();
+        state.updateLastRead(
+          surahId: _activeSurah.id,
+          ayahNumber: ayah.numberInSurah,
+          page: ayah.page,
+        );
+        if (idx != previousAyah || ayah.page != previousPage) {
+          _syncViewToCurrentPageAndAyah(
+            state,
+            pageChanged: ayah.page != previousPage,
+          );
+        }
       }
     });
     _audioService.playerStateStream.listen((ps) {
-      if (mounted) {
-        setState(() {
-          _isPlayingAudio =
-              ps.playing && ps.processingState != ProcessingState.completed;
-        });
+      if (!mounted) return;
+      final isNowPlaying =
+          ps.playing && ps.processingState != ProcessingState.completed;
+      setState(() {
+        _isPlayingAudio = isNowPlaying;
+      });
+      if (ps.processingState == ProcessingState.completed && !_repeatMode) {
+        final state = context.read<AppState>();
+        final isPaper =
+            state.mushafDisplayMode == MushafDisplayMode.paperContinuous ||
+                state.mushafDisplayMode == MushafDisplayMode.paperPaged;
+        if (isPaper && _activeSurah.id < 114) {
+          final nextSurah = state.repository.getSurah(_activeSurah.id + 1);
+          if (nextSurah != null && nextSurah.ayahs.isNotEmpty) {
+            final previousPage = _currentPageNumber;
+            final firstAyah = nextSurah.ayahs.first;
+            setState(() {
+              _activeSurah = nextSurah;
+              _activeAyahIndex = 0;
+              _currentPageNumber = firstAyah.page;
+            });
+            state.updateLastRead(
+              surahId: nextSurah.id,
+              ayahNumber: firstAyah.numberInSurah,
+              page: firstAyah.page,
+            );
+            _syncViewToCurrentPageAndAyah(
+              state,
+              pageChanged: firstAyah.page != previousPage,
+            );
+            _audioService.playSurahFromAyah(
+              reciter: state.currentReciter,
+              surah: nextSurah,
+              startAyahIndex: 0,
+            );
+          }
+        }
       }
     });
   }
 
+  void _syncViewToCurrentPageAndAyah(
+    AppState state, {
+    required bool pageChanged,
+  }) {
+    final targetPageIdx = (_currentPageNumber - 1).clamp(0, 603);
+    if (state.mushafDisplayMode == MushafDisplayMode.paperPaged &&
+        _pageController.hasClients) {
+      if (_pageController.page?.round() != targetPageIdx) {
+        _pageController.animateToPage(
+          targetPageIdx,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    } else if (state.mushafDisplayMode == MushafDisplayMode.paperContinuous &&
+        pageChanged &&
+        _continuousScrollController.isAttached) {
+      _continuousScrollController.scrollTo(
+        index: targetPageIdx,
+        duration: const Duration(milliseconds: 320),
+        alignment: 0.05,
+      );
+    }
+    _scrollToActiveAyah();
+  }
+
   void _onContinuousScrollPositionsChanged() {
+    if (_isListening || _isPlayingAudio) return;
     final positions = _continuousPositionsListener.itemPositions.value;
     if (positions.isEmpty) return;
 
@@ -171,7 +245,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     _scrollSaveTimer?.cancel();
     _scrollSaveTimer = Timer(const Duration(milliseconds: 250), () {
-      if (!mounted) return;
+      if (!mounted || _isListening || _isPlayingAudio) return;
       final state = context.read<AppState>();
       final pageAyahs = state.repository.getAyahsForPage(topPage);
       if (pageAyahs.isEmpty) return;
@@ -600,6 +674,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
 
     final previousActive = _activeAyahIndex;
+    final previousPage = _currentPageNumber;
+    final previousSurahId = _activeSurah.id;
     setState(() {
       var activeWindowCorrect = 0;
       var activeWindowWrong = 0;
@@ -659,48 +735,36 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _activeAyahIndex = multi.activeAyahIndex;
       }
 
-      // If we finished the last ayah of this Surah in Continuous Mushaf, advance to next Surah!
+      // If we finished the last ayah of this Surah in Paper Mushaf, advance to next Surah & Page!
       final lastIdx = _activeSurah.ayahs.length - 1;
       final lastAyah = _activeSurah.ayahs[lastIdx];
       final lastAlign = _alignments['${_activeSurah.id}:${lastAyah.numberInSurah}'];
       final finishedSurah = _activeAyahIndex == lastIdx &&
           lastAlign != null &&
           lastAlign.every((w) => w.status != WordMatchStatus.pending);
-      if (finishedSurah &&
-          state.mushafDisplayMode == MushafDisplayMode.paperContinuous &&
-          _activeSurah.id < 114) {
+      final isPaper =
+          state.mushafDisplayMode == MushafDisplayMode.paperContinuous ||
+              state.mushafDisplayMode == MushafDisplayMode.paperPaged;
+      if (finishedSurah && isPaper && _activeSurah.id < 114) {
         final nextSurah = state.repository.getSurah(_activeSurah.id + 1);
-        if (nextSurah != null) {
+        if (nextSurah != null && nextSurah.ayahs.isNotEmpty) {
           _activeSurah = nextSurah;
           _activeAyahIndex = 0;
           _sessionStartAyahIndex = 0;
+          _committedTranscript = '';
         }
       }
 
       _currentPageNumber = _activeSurah.ayahs[_activeAyahIndex].page;
     });
 
-    if (_activeAyahIndex != previousActive) {
-      if (state.mushafDisplayMode == MushafDisplayMode.paperPaged &&
-          _pageController.hasClients) {
-        final targetPageIdx = (_currentPageNumber - 1).clamp(0, 603);
-        if (_pageController.page?.round() != targetPageIdx) {
-          _pageController.animateToPage(
-            targetPageIdx,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOut,
-          );
-        }
-      } else if (state.mushafDisplayMode ==
-              MushafDisplayMode.paperContinuous &&
-          _continuousScrollController.isAttached) {
-        _continuousScrollController.scrollTo(
-          index: (_currentPageNumber - 1).clamp(0, 603),
-          duration: const Duration(milliseconds: 300),
-          alignment: 0.05,
-        );
-      }
-      _scrollToActiveAyah();
+    if (_activeAyahIndex != previousActive ||
+        _currentPageNumber != previousPage ||
+        _activeSurah.id != previousSurahId) {
+      _syncViewToCurrentPageAndAyah(
+        state,
+        pageChanged: _currentPageNumber != previousPage,
+      );
     }
 
     if (persistResult) {

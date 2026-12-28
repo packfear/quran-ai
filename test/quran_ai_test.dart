@@ -626,6 +626,32 @@ void main() {
       await appState.resetVoiceCalibration();
       expect(appState.voiceProfile.isCalibrated, isFalse);
     });
+
+    test('RecitationAligner advances activeAyahIndex across page boundary', () {
+      const ayahs = [
+        Ayah(
+          numberInSurah: 5,
+          globalNumber: 12,
+          text: 'أولئك على هدى من ربهم',
+          juz: 1,
+          page: 2,
+        ),
+        Ayah(
+          numberInSurah: 6,
+          globalNumber: 13,
+          text: 'إن الذين كفروا سواء عليهم',
+          juz: 1,
+          page: 3,
+        ),
+      ];
+      final res = RecitationAligner.alignAcrossAyahs(
+        ayahTexts: ayahs.map((a) => a.text).toList(),
+        startAyahIndex: 0,
+        spokenText: 'أولئك على هدى من ربهم إن الذين',
+      );
+      expect(res.activeAyahIndex, 1);
+      expect(ayahs[res.activeAyahIndex].page, 3);
+    });
   });
 }
 
