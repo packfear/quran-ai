@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
+import 'package:quran_ai/data/services/tafsir_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
 
@@ -130,6 +131,58 @@ class SettingsScreen extends StatelessWidget {
                     if (v != null) state.setRiwayah(v);
                   },
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+
+          Text(
+            'التفاسير والبيان (بدون إنترنت)',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.mint,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'حمّل التفسير المفضّل لديك، ثم اضغط مطولاً على رقم أي آية في المصحف لعرض تفسيرها.',
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (state.tafsirError != null) ...[
+                  Text(
+                    state.tafsirError!,
+                    style: TextStyle(fontSize: 12, color: AppColors.error),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                for (final edition in TafsirService.catalog) ...[
+                  _SettingsTafsirRow(
+                    edition: edition,
+                    isDownloaded:
+                        state.downloadedTafsirIds.contains(edition.id),
+                    isSelected: state.selectedTafsirId == edition.id,
+                    isDownloading: state.downloadingTafsirId == edition.id,
+                    anyDownloading: state.downloadingTafsirId != null,
+                    progress: state.tafsirDownloadProgress,
+                    onSelect: () => state.setSelectedTafsir(edition.id),
+                    onDownload: () => state.downloadTafsir(edition.id),
+                    onDelete: () => state.deleteTafsir(edition.id),
+                  ),
+                  if (edition != TafsirService.catalog.last)
+                    Divider(color: AppColors.border, height: 16),
+                ],
               ],
             ),
           ),
@@ -743,6 +796,127 @@ class _GroqApiKeyCardState extends State<_GroqApiKeyCard> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SettingsTafsirRow extends StatelessWidget {
+  final TafsirEdition edition;
+  final bool isDownloaded;
+  final bool isSelected;
+  final bool isDownloading;
+  final bool anyDownloading;
+  final double progress;
+  final VoidCallback onSelect;
+  final VoidCallback onDownload;
+  final VoidCallback onDelete;
+
+  const _SettingsTafsirRow({
+    required this.edition,
+    required this.isDownloaded,
+    required this.isSelected,
+    required this.isDownloading,
+    required this.anyDownloading,
+    required this.progress,
+    required this.onSelect,
+    required this.onDownload,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            if (isDownloaded)
+              GestureDetector(
+                onTap: onSelect,
+                child: Icon(
+                  isSelected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  color: isSelected ? AppColors.mint : AppColors.textMuted,
+                  size: 22,
+                ),
+              )
+            else
+              Icon(
+                Icons.menu_book_outlined,
+                color: AppColors.textMuted,
+                size: 20,
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                onTap: isDownloaded ? onSelect : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${edition.nameAr} (${edition.approxSizeLabel})',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: isSelected && isDownloaded
+                            ? AppColors.mint
+                            : AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      '${edition.authorAr} • ${edition.descriptionAr}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (isDownloaded)
+              IconButton(
+                tooltip: 'حذف التفسير',
+                onPressed: onDelete,
+                icon: Icon(
+                  Icons.delete_outline_rounded,
+                  color: AppColors.error,
+                  size: 20,
+                ),
+              )
+            else
+              FilledButton(
+                onPressed: anyDownloading ? null : onDownload,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.mint,
+                  foregroundColor: AppColors.background,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('تحميل', style: TextStyle(fontSize: 12)),
+              ),
+          ],
+        ),
+        if (isDownloading) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: progress > 0 ? progress : null,
+            backgroundColor: AppColors.surfaceElevated,
+            color: AppColors.mint,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'جاري التحميل... ${(progress * 100).round()}%',
+            style: TextStyle(fontSize: 11.5, color: AppColors.mint),
+          ),
+        ],
+      ],
     );
   }
 }

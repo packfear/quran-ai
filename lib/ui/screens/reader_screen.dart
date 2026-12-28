@@ -14,6 +14,7 @@ import 'package:quran_ai/data/services/groq_whisper_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/widgets/reciters_sheet.dart';
+import 'package:quran_ai/ui/widgets/tafsir_sheet.dart';
 
 enum ReaderMode { read, reciteAi, hideMemorize, listen }
 
@@ -1425,12 +1426,35 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
 
     spans.add(
-      TextSpan(
-        text: ' ﴿${_toArabicIndicDigits(ayah.numberInSurah)}﴾  ',
-        recognizer: tapRecognizer,
-        style: AppTheme.quranTextStyle(
-          fontSize: state.quranFontSize - 2,
-          color: isActive ? AppColors.gold : AppColors.mint,
+      WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            setState(() {
+              _activeSurah = surah;
+              _activeAyahIndex = indexInSurah;
+              _currentPageNumber = ayah.page;
+            });
+            state.updateLastRead(
+              surahId: surah.id,
+              ayahNumber: ayah.numberInSurah,
+              page: ayah.page,
+            );
+          },
+          onLongPress: () => showTafsirBottomSheet(
+            context,
+            state,
+            surah: surah,
+            ayah: ayah,
+          ),
+          child: Text(
+            ' ﴿${_toArabicIndicDigits(ayah.numberInSurah)}﴾  ',
+            style: AppTheme.quranTextStyle(
+              fontSize: state.quranFontSize - 2,
+              color: isActive ? AppColors.gold : AppColors.mint,
+            ),
+          ),
         ),
       ),
     );
@@ -1709,21 +1733,29 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
+                          GestureDetector(
+                            onLongPress: () => showTafsirBottomSheet(
+                              context,
+                              state,
+                              surah: _activeSurah,
+                              ayah: ayah,
                             ),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceElevated,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              'الآية ${ayah.numberInSurah}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.mint,
-                                fontWeight: FontWeight.w700,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceElevated,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                'الآية ${ayah.numberInSurah}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.mint,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),

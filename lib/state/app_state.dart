@@ -6,6 +6,7 @@ import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/app_update_service.dart';
 import 'package:quran_ai/data/services/groq_whisper_service.dart';
+import 'package:quran_ai/data/services/tafsir_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 
 enum MushafDisplayMode {
@@ -25,12 +26,20 @@ class AppState extends ChangeNotifier {
   final WhisperQuranService whisperService;
   final GroqWhisperService groqService;
   final AppUpdateService updateService;
+  final TafsirService tafsirService;
 
   bool isInitialized = false;
   bool whisperModelReady = false;
   bool isDownloadingWhisper = false;
   double whisperDownloadProgress = 0.0;
   String? whisperError;
+
+  // Tafsir state
+  Set<String> downloadedTafsirIds = {};
+  String selectedTafsirId = 'ar.muyassar';
+  String? downloadingTafsirId;
+  double tafsirDownloadProgress = 0.0;
+  String? tafsirError;
 
   // In-App Update state
   String currentAppVersion = '1.0.1+2';
@@ -82,9 +91,11 @@ class AppState extends ChangeNotifier {
     WhisperQuranService? whisperService,
     GroqWhisperService? groqService,
     AppUpdateService? updateService,
+    TafsirService? tafsirService,
   })  : whisperService = whisperService ?? WhisperQuranService(),
         groqService = groqService ?? GroqWhisperService(),
-        updateService = updateService ?? AppUpdateService();
+        updateService = updateService ?? AppUpdateService(),
+        tafsirService = tafsirService ?? TafsirService();
 
   double get accuracyPercent {
     if (totalAttemptedWords == 0) return 100.0;
@@ -241,10 +252,16 @@ class AppState extends ChangeNotifier {
     }
 
     dismissedUpdateTag = prefs.getString('dismissedUpdateTag');
+    selectedTafsirId = prefs.getString('selectedTafsirId') ?? 'ar.muyassar';
 
     if (!skipAssetLoad) {
       whisperModelReady =
           await whisperService.isModelDownloaded(variant: tarteelModelVariant);
+      downloadedTafsirIds = await tafsirService.listDownloadedIds();
+      if (downloadedTafsirIds.isNotEmpty &&
+          !downloadedTafsirIds.contains(selectedTafsirId)) {
+        selectedTafsirId = downloadedTafsirIds.first;
+      }
       currentAppVersion = await updateService.getCurrentVersionLabel();
       unawaited(checkForUpdates(silent: true));
     }
@@ -739,5 +756,77 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('dismissedUpdateTag', update.tagName);
+  }
+
+  Future<void> refreshDownloadedTafsirs() async {
+    downloadedTafsirIds = await tafsirService.listDownloadedIds();
+    if (downloadedTafsirIds.isNotEmpty &&
+        !downloadedTafsirIds.contains(selectedTafsirId)) {
+      selectedTafsirId = downloadedTafsirIds.first;
+    }
+    notifyListeners();
+  }
+
+  Future<void> setSelectedTafsir(String id) async {
+    selectedTafsirId = id;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('selectedTafsirId', id);
+  }
+
+  Future<void> downloadTafsir(String id) async {
+    if (downloadingTafsirId != null) return;
+    final edition = TafsirService.findEdition(id);
+    if (edition == null) return;
+
+    downloadingTafsirId = id;
+    tafsirDownloadProgress = 0.0;
+    tafsirError = null;
+    notifyListeners();
+
+    try {
+      await tafsirService.downloadTafsir(
+        edition,
+        onProgress: (p) {
+          tafsirDownloadProgress = p;
+          notifyListeners();
+        },
+      );
+      downloadedTafsirIds = {...downloadedTafsirIds, id};
+      await setSelectedTafsir(id);
+    } catch (e) {
+      tafsirError = 'فشل تحميل التفسير: $e';
+    } finally {
+      downloadingTafsirId = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteTafsir(String id) async {
+    await tafsirService.deleteTafsir(id);
+    downloadedTafsirIds =
+        downloadedTafsirIds.where((element) => element != id).toSet();
+    if (selectedTafsirId == id && downloadedTafsirIds.isNotEmpty) {
+      await setSelectedTafsir(downloadedTafsirIds.first);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  Future<String?> getAyahTafsir({
+    required int surahId,
+    required int ayahNumber,
+    String? tafsirId,
+  }) async {
+    final targetId = tafsirId ?? selectedTafsirId;
+    if (!downloadedTafsirIds.contains(targetId)) {
+      if (downloadedTafsirIds.isEmpty) return null;
+      return tafsirService.getAyahTafsir(
+        downloadedTafsirIds.first,
+        surahId,
+        ayahNumber,
+      );
+    }
+    return tafsirService.getAyahTafsir(targetId, surahId, ayahNumber);
   }
 }

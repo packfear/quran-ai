@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
@@ -10,9 +11,11 @@ import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/app_update_service.dart';
 import 'package:quran_ai/data/services/mutashabihat_service.dart';
+import 'package:quran_ai/data/services/tafsir_service.dart';
 import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/main.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/widgets/tafsir_sheet.dart';
 
 void main() {
   group('ArabicNormalizer & RecitationAligner (DP Levenshtein)', () {
@@ -468,6 +471,119 @@ void main() {
 
       expect(find.byType(AlertDialog), findsNothing);
       expect(fakeUpdate.downloadStarted, isTrue);
+    });
+
+    test('TafsirService parses payloads and saves/reads/deletes offline tafsirs', () async {
+      final cloudParsed = TafsirService.parseAlquranCloudPayload(jsonEncode({
+        'data': {
+          'surahs': [
+            {
+              'number': 1,
+              'ayahs': [
+                {'numberInSurah': 1, 'text': '<p>تفسير الفاتحة</p>'},
+              ],
+            },
+          ],
+        },
+      }));
+      expect(cloudParsed['1:1'], 'تفسير الفاتحة');
+
+      final spa5kParsed = TafsirService.parseSpa5kSurahPayload(
+        jsonEncode([
+          {'surah': 2, 'ayah': 255, 'text': 'آية الكرسي<br/>تفسير عظيم'},
+        ]),
+      );
+      expect(spa5kParsed['2:255'], 'آية الكرسي\nتفسير عظيم');
+
+      final tmpDir = Directory.systemTemp.createTempSync('tafsir_test_');
+      try {
+        final service = TafsirService(baseDir: tmpDir);
+        await service.saveTafsirMap('ar.muyassar', {'2:1': 'الم: حروف مقطعة'});
+        final ids = await service.listDownloadedIds();
+        expect(ids, contains('ar.muyassar'));
+        expect(await service.getAyahTafsir('ar.muyassar', 2, 1), 'الم: حروف مقطعة');
+
+        await service.deleteTafsir('ar.muyassar');
+        expect(await service.listDownloadedIds(), isEmpty);
+      } finally {
+        tmpDir.deleteSync(recursive: true);
+      }
+    });
+
+    testWidgets('long-pressing ayah number opens TafsirBottomSheet and displays offline tafsir',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final tmpDir = Directory.systemTemp.createTempSync('tafsir_widget_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+
+      final tafsirService = TafsirService(baseDir: tmpDir);
+      final repo = QuranRepository();
+      const surah = Surah(
+        id: 2,
+        name: 'سورة البقرة',
+        englishName: 'Al-Baqarah',
+        revelationType: 'Medinan',
+        startPage: 2,
+        ayahs: [
+          Ayah(
+            numberInSurah: 1,
+            globalNumber: 8,
+            text: 'الم',
+            juz: 1,
+            page: 2,
+          ),
+        ],
+      );
+      repo.loadFromMemory(surahs: const [surah], reciters: const []);
+      final appState = AppState(repository: repo, tafsirService: tafsirService);
+
+      await tester.runAsync(() async {
+        await tafsirService.saveTafsirMap(
+          'ar.muyassar',
+          {'2:1': 'هذه الحروف المقطعة في أوائل السور للتنبيه على إعجاز القرآن.'},
+        );
+        await tafsirService.getAyahTafsir('ar.muyassar', 2, 1);
+        await appState.initialize(skipAssetLoad: true);
+        await appState.refreshDownloadedTafsirs();
+      });
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: appState,
+          child: MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: GestureDetector(
+                      onLongPress: () => showTafsirBottomSheet(
+                        ctx,
+                        appState,
+                        surah: surah,
+                        ayah: surah.ayahs.first,
+                      ),
+                      child: const Text('الآية 1'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.text('الآية 1'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+
+      expect(find.textContaining('تفسير سورة البقرة • الآية 1'), findsOneWidget);
+      expect(
+        find.text('هذه الحروف المقطعة في أوائل السور للتنبيه على إعجاز القرآن.'),
+        findsOneWidget,
+      );
     });
   });
 }
