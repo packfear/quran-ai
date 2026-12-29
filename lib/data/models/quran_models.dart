@@ -651,6 +651,7 @@ class SmartGoal {
   final int? lastAyahNumber;
   final int targetAyahCount;
   final Set<String> completedAyahKeys;
+  final Set<int> manuallyCompletedSessions;
   final String? progressPeriodKey;
   final List<String> completedPeriods;
   final String? lastCompletedKey;
@@ -679,6 +680,7 @@ class SmartGoal {
     this.lastAyahNumber,
     this.targetAyahCount = 10,
     this.completedAyahKeys = const {},
+    this.manuallyCompletedSessions = const {},
     this.progressPeriodKey,
     this.completedPeriods = const [],
     this.lastCompletedKey,
@@ -699,6 +701,25 @@ class SmartGoal {
         SmartGoalFrequency.weekly =>
           intervalCount == 1 ? 'أسبوعياً' : 'كل $intervalCount أسابيع',
       };
+
+  /// Human-readable Arabic summary shown under the goal title on GoalDetailScreen.
+  String descriptionSummary({String? surahName}) {
+    final verb = switch (category) {
+      SmartGoalCategory.memorize => 'أحفظ',
+      SmartGoalCategory.review => 'أراجع',
+      SmartGoalCategory.read => 'أتلو',
+    };
+    final scope = switch (rangeMode) {
+      GoalRangeMode.quran => 'كل شيء من القرآن الكريم',
+      GoalRangeMode.juz => 'الجزء ${targetJuz ?? ''}',
+      GoalRangeMode.surah => surahName ?? 'سورة محددة',
+      GoalRangeMode.ayahRange =>
+        '${surahName ?? 'سورة'} (آية ${startAyah ?? 1} - ${endAyah ?? targetAyahCount})',
+      GoalRangeMode.pageRange =>
+        'الصفحات من ${startPage ?? 1} إلى ${endPage ?? 604}',
+    };
+    return '$verb $scope $frequencyLabel';
+  }
 
   bool get hasAyahRange =>
       targetSurahId != null && startAyah != null && endAyah != null;
@@ -856,9 +877,16 @@ class SmartGoal {
   }
 
   SmartGoal copyWith({
+    String? title,
+    SmartGoalCategory? category,
+    SmartGoalFrequency? frequency,
+    int? targetSurahId,
+    int? targetJuz,
+    int? targetAyahCount,
     String? lastCompletedKey,
     bool clearCompleted = false,
     Set<String>? completedAyahKeys,
+    Set<int>? manuallyCompletedSessions,
     String? progressPeriodKey,
     List<String>? completedPeriods,
     int? lastSurahId,
@@ -878,11 +906,11 @@ class SmartGoal {
   }) {
     return SmartGoal(
       id: id,
-      title: title,
-      category: category,
-      frequency: frequency,
-      targetSurahId: targetSurahId,
-      targetJuz: targetJuz,
+      title: title ?? this.title,
+      category: category ?? this.category,
+      frequency: frequency ?? this.frequency,
+      targetSurahId: targetSurahId ?? this.targetSurahId,
+      targetJuz: targetJuz ?? this.targetJuz,
       startAyah: startAyah ?? this.startAyah,
       endAyah: endAyah ?? this.endAyah,
       startPage: startPage ?? this.startPage,
@@ -897,8 +925,10 @@ class SmartGoal {
       reminderMinute: reminderMinute ?? this.reminderMinute,
       lastSurahId: lastSurahId ?? this.lastSurahId,
       lastAyahNumber: lastAyahNumber ?? this.lastAyahNumber,
-      targetAyahCount: targetAyahCount,
+      targetAyahCount: targetAyahCount ?? this.targetAyahCount,
       completedAyahKeys: completedAyahKeys ?? this.completedAyahKeys,
+      manuallyCompletedSessions:
+          manuallyCompletedSessions ?? this.manuallyCompletedSessions,
       progressPeriodKey: progressPeriodKey ?? this.progressPeriodKey,
       completedPeriods: completedPeriods ?? this.completedPeriods,
       lastCompletedKey:
@@ -930,6 +960,7 @@ class SmartGoal {
         'lastAyahNumber': lastAyahNumber,
         'targetAyahCount': targetAyahCount,
         'completedAyahKeys': completedAyahKeys.toList(),
+        'manuallyCompletedSessions': manuallyCompletedSessions.toList(),
         'progressPeriodKey': progressPeriodKey,
         'completedPeriods': completedPeriods,
         'lastCompletedKey': lastCompletedKey,
@@ -942,6 +973,8 @@ class SmartGoal {
     final portionUnitName = json['portionUnit'] as String?;
     final rangeModeName = json['rangeMode'] as String?;
     final keysRaw = (json['completedAyahKeys'] as List<dynamic>?) ?? const [];
+    final manualRaw =
+        (json['manuallyCompletedSessions'] as List<dynamic>?) ?? const [];
     final periodsRaw =
         (json['completedPeriods'] as List<dynamic>?) ?? const [];
     final tSurah = json['targetSurahId'] as int?;
@@ -1003,10 +1036,78 @@ class SmartGoal {
       lastAyahNumber: (json['lastAyahNumber'] as num?)?.toInt(),
       targetAyahCount: (json['targetAyahCount'] as num?)?.toInt() ?? 10,
       completedAyahKeys: keysRaw.map((e) => e as String).toSet(),
+      manuallyCompletedSessions:
+          manualRaw.map((e) => (e as num).toInt()).toSet(),
       progressPeriodKey: json['progressPeriodKey'] as String?,
       completedPeriods: periodsRaw.map((e) => e as String).toList(),
       lastCompletedKey: json['lastCompletedKey'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
+    );
+  }
+}
+
+class GoalSessionItem {
+  final int index;
+  final DateTime date;
+  final String title;
+  final String pageRangeLabel;
+  final int startSurahId;
+  final int startAyahNumber;
+  final int endSurahId;
+  final int endAyahNumber;
+  final String startAyahSnippet;
+  final String endAyahSnippet;
+  final List<String> ayahKeys;
+  final int completedCount;
+  final int totalCount;
+  final bool isCompleted;
+  final bool isCurrent;
+
+  const GoalSessionItem({
+    required this.index,
+    required this.date,
+    required this.title,
+    required this.pageRangeLabel,
+    required this.startSurahId,
+    required this.startAyahNumber,
+    required this.endSurahId,
+    required this.endAyahNumber,
+    required this.startAyahSnippet,
+    required this.endAyahSnippet,
+    required this.ayahKeys,
+    required this.completedCount,
+    required this.totalCount,
+    required this.isCompleted,
+    required this.isCurrent,
+  });
+
+  double get progress {
+    if (isCompleted) return 1.0;
+    if (totalCount <= 0) return 0.0;
+    return (completedCount / totalCount).clamp(0.0, 1.0);
+  }
+
+  GoalSessionItem copyWith({
+    bool? isCompleted,
+    bool? isCurrent,
+    int? completedCount,
+  }) {
+    return GoalSessionItem(
+      index: index,
+      date: date,
+      title: title,
+      pageRangeLabel: pageRangeLabel,
+      startSurahId: startSurahId,
+      startAyahNumber: startAyahNumber,
+      endSurahId: endSurahId,
+      endAyahNumber: endAyahNumber,
+      startAyahSnippet: startAyahSnippet,
+      endAyahSnippet: endAyahSnippet,
+      ayahKeys: ayahKeys,
+      completedCount: completedCount ?? this.completedCount,
+      totalCount: totalCount,
+      isCompleted: isCompleted ?? this.isCompleted,
+      isCurrent: isCurrent ?? this.isCurrent,
     );
   }
 }

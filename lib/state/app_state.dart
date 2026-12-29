@@ -1103,6 +1103,40 @@ class AppState extends ChangeNotifier {
     await _persistSmartGoals();
   }
 
+  Future<void> updateSmartGoal(SmartGoal updated) async {
+    final idx = smartGoals.indexWhere((g) => g.id == updated.id);
+    if (idx < 0) return;
+    smartGoals[idx] = updated;
+    notifyListeners();
+    await _persistSmartGoals();
+  }
+
+  Future<void> markGoalSessionCompleted(
+    String goalId,
+    int sessionIndex,
+  ) async {
+    final idx = smartGoals.indexWhere((g) => g.id == goalId);
+    if (idx < 0) return;
+    final goal = smartGoals[idx];
+    final nextManual = {...goal.manuallyCompletedSessions, sessionIndex};
+    smartGoals[idx] = goal.copyWith(manuallyCompletedSessions: nextManual);
+    notifyListeners();
+    await _persistSmartGoals();
+  }
+
+  Future<void> unmarkGoalSessionCompleted(
+    String goalId,
+    int sessionIndex,
+  ) async {
+    final idx = smartGoals.indexWhere((g) => g.id == goalId);
+    if (idx < 0) return;
+    final goal = smartGoals[idx];
+    final nextManual = {...goal.manuallyCompletedSessions}..remove(sessionIndex);
+    smartGoals[idx] = goal.copyWith(manuallyCompletedSessions: nextManual);
+    notifyListeners();
+    await _persistSmartGoals();
+  }
+
   Future<void> deleteSmartGoal(String goalId) async {
     smartGoals.removeWhere((g) => g.id == goalId);
     notifyListeners();

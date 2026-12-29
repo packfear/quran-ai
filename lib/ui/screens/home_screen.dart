@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/screens/goal_detail_screen.dart';
 import 'package:quran_ai/ui/screens/mutashabihat_screen.dart';
 import 'package:quran_ai/ui/screens/reader_screen.dart';
 import 'package:quran_ai/ui/screens/settings_screen.dart';
@@ -555,121 +556,108 @@ class _HomeGoalTrackingCard extends StatelessWidget {
       orElse: () => state.smartGoals.first,
     );
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
+    return Material(
+      color: AppColors.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: InkWell(
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => GoalDetailScreen(goalId: nextGoal.id),
+            ),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Icon(
-                    Icons.track_changes_rounded,
-                    color: AppColors.mint,
-                    size: 20,
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.track_changes_rounded,
+                        color: AppColors.mint,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'متابعة الأهداف',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'متابعة الأهداف',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
+                  TextButton(
+                    onPressed: onOpenGoalsTab,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      '$completed/$total مكتمل',
+                      style: TextStyle(
+                        color: AppColors.mint,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
                     ),
                   ),
                 ],
               ),
-              TextButton(
-                onPressed: onOpenGoalsTab,
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(
-                  '$completed/$total مكتمل',
-                  style: TextStyle(
-                    color: AppColors.mint,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12.5,
-                  ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 6,
+                  backgroundColor: AppColors.surfaceElevated,
+                  color: AppColors.mint,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 6,
-              backgroundColor: AppColors.surfaceElevated,
-              color: AppColors.mint,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  nextGoal.isCompletedForPeriod(now)
-                      ? 'أتممت جميع أهدافك الحالية، أحسنت!'
-                      : '${nextGoal.title} (${nextGoal.currentProgressCount(now)}/${nextGoal.targetAyahCount} آية)',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ),
-              if (!nextGoal.isCompletedForPeriod(now))
-                TextButton(
-                  onPressed: () {
-                    final resume = nextGoal.resumePosition(now);
-                    final targetId = resume?.surahId ??
-                        nextGoal.targetSurahId ??
-                        state.lastSurahId;
-                    final initialAyah =
-                        resume?.ayahNumber ?? nextGoal.startAyah ?? 1;
-                    final surah = state.repository.getSurah(targetId);
-                    if (surah != null) {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ReaderScreen(
-                            surah: surah,
-                            initialAyahNumber: initialAyah,
-                          ),
-                        ),
-                      );
-                    } else {
-                      onOpenGoalsTab();
-                    }
-                  },
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(
-                    'تابع',
-                    style: TextStyle(
-                      color: AppColors.gold,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      nextGoal.isCompletedForPeriod(now)
+                          ? 'أتممت جميع أهدافك الحالية، أحسنت!'
+                          : '${nextGoal.title} (${nextGoal.currentProgressCount(now)}/${nextGoal.targetAyahCount} آية)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ),
-                ),
+                  if (!nextGoal.isCompletedForPeriod(now))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Text(
+                        'تابع',
+                        style: TextStyle(
+                          color: AppColors.gold,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

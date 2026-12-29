@@ -7,7 +7,9 @@ import 'package:quran_ai/state/app_state.dart';
 /// Full-page goal builder matching the "ورد جديد" flow:
 /// حدد نيتك (أسم الورد، فعل، قسم، مدى، جدول) -> الإعدادات المتقدمة -> اقتراحات -> عاين الخطة -> أكّد.
 class AddGoalScreen extends StatefulWidget {
-  const AddGoalScreen({super.key});
+  final SmartGoal? initialGoal;
+
+  const AddGoalScreen({super.key, this.initialGoal});
 
   @override
   State<AddGoalScreen> createState() => _AddGoalScreenState();
@@ -34,6 +36,37 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
   DateTime _startDate = DateTime.now();
   bool _reverseOrder = false;
   TimeOfDay? _reminderTime;
+
+  bool get _isEditing => widget.initialGoal != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final g = widget.initialGoal;
+    if (g != null) {
+      _titleCtrl.text = g.title;
+      _category = g.category;
+      _portionAmount = g.portionAmount;
+      _portionUnit = g.portionUnit;
+      _rangeMode = g.rangeMode;
+      _targetSurahId = g.targetSurahId;
+      _targetJuz = g.targetJuz ?? 30;
+      _startAyah = g.startAyah ?? 1;
+      _endAyah = g.endAyah ?? 7;
+      _startPage = g.startPage ?? 1;
+      _endPage = g.endPage ?? 604;
+      _frequency = g.frequency;
+      _intervalCount = g.intervalCount;
+      _startDate = g.startDate ?? g.createdAt;
+      _reverseOrder = g.reverseOrder;
+      if (g.reminderHour != null && g.reminderMinute != null) {
+        _reminderTime = TimeOfDay(
+          hour: g.reminderHour!,
+          minute: g.reminderMinute!,
+        );
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -749,8 +782,9 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
     final title =
         _titleCtrl.text.trim().isEmpty ? autoTitle : _titleCtrl.text.trim();
 
+    final existing = widget.initialGoal;
     final goal = SmartGoal(
-      id: 'goal-${DateTime.now().millisecondsSinceEpoch}',
+      id: existing?.id ?? 'goal-${DateTime.now().millisecondsSinceEpoch}',
       title: title,
       category: _category,
       frequency: _frequency,
@@ -771,11 +805,23 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
       reverseOrder: _reverseOrder,
       reminderHour: _reminderTime?.hour,
       reminderMinute: _reminderTime?.minute,
+      lastSurahId: existing?.lastSurahId,
+      lastAyahNumber: existing?.lastAyahNumber,
       targetAyahCount: _resolveTargetAyahCountForGoal(state),
-      createdAt: DateTime.now(),
+      completedAyahKeys: existing?.completedAyahKeys ?? const {},
+      manuallyCompletedSessions:
+          existing?.manuallyCompletedSessions ?? const {},
+      progressPeriodKey: existing?.progressPeriodKey,
+      completedPeriods: existing?.completedPeriods ?? const [],
+      lastCompletedKey: existing?.lastCompletedKey,
+      createdAt: existing?.createdAt ?? DateTime.now(),
     );
 
-    await state.saveSmartGoal(goal);
+    if (_isEditing) {
+      await state.updateSmartGoal(goal);
+    } else {
+      await state.saveSmartGoal(goal);
+    }
     if (mounted) Navigator.of(context).pop(true);
   }
 
@@ -787,7 +833,7 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('ورد جديد'),
+        title: Text(_isEditing ? 'تعديل الورد' : 'ورد جديد'),
         centerTitle: false,
       ),
       body: SafeArea(

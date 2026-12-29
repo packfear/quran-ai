@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/arabic_normalizer.dart';
+import 'package:quran_ai/core/utils/goal_sessions_helper.dart';
 import 'package:quran_ai/core/utils/tajweed_colorizer.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
@@ -19,6 +20,9 @@ import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/main.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/add_goal_screen.dart';
+import 'package:quran_ai/ui/screens/goal_detail_screen.dart';
+import 'package:quran_ai/ui/screens/goal_sessions_screen.dart';
+import 'package:quran_ai/ui/screens/home_screen.dart';
 import 'package:quran_ai/ui/widgets/tafsir_sheet.dart';
 
 void main() {
@@ -1043,6 +1047,229 @@ void main() {
       expect(appState.smartGoals.first.portionUnit, GoalPortionUnit.page);
       expect(appState.smartGoals.first.rangeMode, GoalRangeMode.quran);
     });
+
+    test('GoalSessionsHelper builds real sessions and advances on manual completion', () {
+      final repo = QuranRepository();
+      repo.loadFromMemory(
+        surahs: const [
+          Surah(
+            id: 1,
+            name: 'سورة الفاتحة',
+            englishName: 'Al-Fatihah',
+            revelationType: 'meccan',
+            startPage: 1,
+            ayahs: [
+              Ayah(
+                numberInSurah: 1,
+                globalNumber: 1,
+                text: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+                juz: 1,
+                page: 1,
+              ),
+              Ayah(
+                numberInSurah: 2,
+                globalNumber: 2,
+                text: 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ',
+                juz: 1,
+                page: 1,
+              ),
+            ],
+          ),
+          Surah(
+            id: 2,
+            name: 'سورة البقرة',
+            englishName: 'Al-Baqarah',
+            revelationType: 'medinan',
+            startPage: 2,
+            ayahs: [
+              Ayah(
+                numberInSurah: 1,
+                globalNumber: 8,
+                text: 'الم',
+                juz: 1,
+                page: 2,
+              ),
+              Ayah(
+                numberInSurah: 2,
+                globalNumber: 9,
+                text: 'ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ فِيهِ',
+                juz: 1,
+                page: 3,
+              ),
+            ],
+          ),
+        ],
+        reciters: const [],
+      );
+
+      final now = DateTime(2026, 12, 29);
+      final goal = SmartGoal(
+        id: 'g-khatma',
+        title: 'ختمة',
+        category: SmartGoalCategory.read,
+        frequency: SmartGoalFrequency.daily,
+        rangeMode: GoalRangeMode.quran,
+        portionUnit: GoalPortionUnit.page,
+        portionAmount: 1,
+        targetAyahCount: 4,
+        startDate: now,
+        createdAt: now,
+      );
+
+      final sessions = GoalSessionsHelper.buildSessions(
+        goal: goal,
+        repository: repo,
+        now: now,
+      );
+      expect(sessions.length, 3);
+      expect(sessions[0].title, 'الفاتحة 1 - 2');
+      expect(sessions[0].pageRangeLabel, 'ص 1');
+      expect(sessions[0].isCurrent, isTrue);
+      expect(sessions[1].title, 'البقرة 1');
+      expect(sessions[1].pageRangeLabel, 'ص 2');
+      expect(sessions[2].title, 'البقرة 2');
+
+      expect(GoalSessionsHelper.toArabicDigits(131), '١٣١');
+
+      final updated = goal.copyWith(manuallyCompletedSessions: {1});
+      final afterComplete = GoalSessionsHelper.buildSessions(
+        goal: updated,
+        repository: repo,
+        now: now,
+      );
+      expect(afterComplete[0].isCompleted, isTrue);
+      expect(afterComplete[0].isCurrent, isFalse);
+      expect(afterComplete[1].isCurrent, isTrue);
+
+      final roundTrip = SmartGoal.fromJson(updated.toJson());
+      expect(roundTrip.manuallyCompletedSessions, {1});
+    });
+
+    testWidgets(
+      'Home goal card opens GoalDetailScreen (non-clickable تابع) and Show All opens GoalSessionsScreen',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final repo = QuranRepository();
+        repo.loadFromMemory(
+          surahs: const [
+            Surah(
+              id: 1,
+              name: 'سورة الفاتحة',
+              englishName: 'Al-Fatihah',
+              revelationType: 'meccan',
+              startPage: 1,
+              ayahs: [
+                Ayah(
+                  numberInSurah: 1,
+                  globalNumber: 1,
+                  text: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+                  juz: 1,
+                  page: 1,
+                ),
+              ],
+            ),
+            Surah(
+              id: 2,
+              name: 'سورة البقرة',
+              englishName: 'Al-Baqarah',
+              revelationType: 'medinan',
+              startPage: 2,
+              ayahs: [
+                Ayah(
+                  numberInSurah: 1,
+                  globalNumber: 8,
+                  text: 'الم',
+                  juz: 1,
+                  page: 2,
+                ),
+                Ayah(
+                  numberInSurah: 2,
+                  globalNumber: 9,
+                  text: 'ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ فِيهِ هُدًى لِّلْمُتَّقِينَ',
+                  juz: 1,
+                  page: 3,
+                ),
+              ],
+            ),
+          ],
+          reciters: const [],
+        );
+
+        final appState = AppState(repository: repo);
+        await appState.initialize(skipAssetLoad: true);
+        await appState.saveSmartGoal(
+          SmartGoal(
+            id: 'goal-test-detail',
+            title: 'ختمة',
+            category: SmartGoalCategory.read,
+            frequency: SmartGoalFrequency.daily,
+            rangeMode: GoalRangeMode.quran,
+            portionUnit: GoalPortionUnit.page,
+            portionAmount: 1,
+            targetAyahCount: 3,
+            startDate: DateTime(2026, 12, 15, 18, 5),
+            createdAt: DateTime(2026, 12, 15, 18, 5),
+          ),
+        );
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: appState,
+            child: MaterialApp(
+              home: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Scaffold(
+                  body: HomeScreen(onNavigateTab: (_) {}),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Scroll to the goal card and verify 'تابع' is NOT a TextButton.
+        final followFinder = find.text('تابع');
+        await tester.scrollUntilVisible(
+          followFinder,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.ancestor(of: followFinder, matching: find.byType(TextButton)),
+          findsNothing,
+        );
+
+        // Tapping 'تابع' taps the whole card -> opens GoalDetailScreen (not ReaderScreen).
+        await tester.tap(followFinder);
+        await tester.pumpAndSettle();
+        expect(find.byType(GoalDetailScreen), findsOneWidget);
+        expect(find.text('تفاصيل الهدف'), findsOneWidget);
+        expect(find.text('مواصلة الجلسة'), findsOneWidget);
+        expect(find.text('التالي'), findsOneWidget);
+        expect(find.text('الفاتحة 1'), findsOneWidget);
+
+        // Swipe left to manually complete session 1.
+        await tester.drag(find.byType(Dismissible), const Offset(-500, 0));
+        await tester.pumpAndSettle();
+        expect(appState.smartGoals.first.manuallyCompletedSessions, {1});
+        expect(find.text('البقرة 1'), findsOneWidget);
+
+        // Scroll to verify "ختمات" section exists below.
+        await tester.scrollUntilVisible(
+          find.text('ختمات'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('ختمات'), findsOneWidget);
+
+        // Tap "إظهار الكل" -> opens GoalSessionsScreen.
+        await tester.tap(find.text('إظهار الكل').first);
+        await tester.pumpAndSettle();
+        expect(find.byType(GoalSessionsScreen), findsOneWidget);
+        expect(find.text('جلسات'), findsOneWidget);
+        expect(find.text('مواصلة الجلسة'), findsOneWidget);
+      },
+    );
   });
 }
 
