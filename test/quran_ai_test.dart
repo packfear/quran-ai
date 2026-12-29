@@ -23,6 +23,7 @@ import 'package:quran_ai/ui/screens/add_goal_screen.dart';
 import 'package:quran_ai/ui/screens/goal_detail_screen.dart';
 import 'package:quran_ai/ui/screens/goal_sessions_screen.dart';
 import 'package:quran_ai/ui/screens/home_screen.dart';
+import 'package:quran_ai/ui/screens/journey_screen.dart';
 import 'package:quran_ai/ui/widgets/tafsir_sheet.dart';
 
 void main() {
@@ -1197,6 +1198,7 @@ void main() {
 
         final appState = AppState(repository: repo);
         await appState.initialize(skipAssetLoad: true);
+        appState.smartGoals.clear();
         await appState.saveSmartGoal(
           SmartGoal(
             id: 'goal-test-detail',
@@ -1268,6 +1270,194 @@ void main() {
         expect(find.byType(GoalSessionsScreen), findsOneWidget);
         expect(find.text('جلسات'), findsOneWidget);
         expect(find.text('مواصلة الجلسة'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'HomeScreen shows all smart goals and tapping second goal opens its GoalDetailScreen',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final repo = QuranRepository();
+        repo.loadFromMemory(
+          surahs: const [
+            Surah(
+              id: 1,
+              name: 'سورة الفاتحة',
+              englishName: 'Al-Fatihah',
+              revelationType: 'meccan',
+              startPage: 1,
+              ayahs: [
+                Ayah(
+                  numberInSurah: 1,
+                  globalNumber: 1,
+                  text: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+                  juz: 1,
+                  page: 1,
+                ),
+              ],
+            ),
+            Surah(
+              id: 18,
+              name: 'سورة الكهف',
+              englishName: 'Al-Kahf',
+              revelationType: 'meccan',
+              startPage: 293,
+              ayahs: [
+                Ayah(
+                  numberInSurah: 1,
+                  globalNumber: 2141,
+                  text: 'ٱلْحَمْدُ لِلَّهِ ٱلَّذِيٓ أَنزَلَ عَلَىٰ عَبْدِهِ ٱلْكِتَٰبَ',
+                  juz: 15,
+                  page: 293,
+                ),
+              ],
+            ),
+          ],
+          reciters: const [],
+        );
+
+        final appState = AppState(repository: repo);
+        await appState.initialize(skipAssetLoad: true);
+        final now = DateTime(2026, 12, 29, 10, 0);
+        await appState.saveSmartGoal(
+          SmartGoal(
+            id: 'goal-1',
+            title: 'ختمة القرآن',
+            category: SmartGoalCategory.read,
+            frequency: SmartGoalFrequency.daily,
+            rangeMode: GoalRangeMode.quran,
+            portionUnit: GoalPortionUnit.page,
+            portionAmount: 1,
+            targetAyahCount: 2,
+            startDate: now,
+            createdAt: now,
+          ),
+        );
+        await appState.saveSmartGoal(
+          SmartGoal(
+            id: 'goal-2',
+            title: 'سورة الكهف الجمعة',
+            category: SmartGoalCategory.read,
+            frequency: SmartGoalFrequency.friday,
+            rangeMode: GoalRangeMode.surah,
+            targetSurahId: 18,
+            portionUnit: GoalPortionUnit.surah,
+            portionAmount: 1,
+            targetAyahCount: 1,
+            startDate: now,
+            createdAt: now,
+          ),
+        );
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: appState,
+            child: MaterialApp(
+              home: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Scaffold(
+                  body: HomeScreen(onNavigateTab: (_) {}),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final kahfFinder = find.textContaining('سورة الكهف الجمعة');
+        final khatmaFinder = find.textContaining('ختمة القرآن');
+
+        await tester.scrollUntilVisible(
+          khatmaFinder,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(khatmaFinder);
+        await tester.pumpAndSettle();
+        expect(kahfFinder, findsOneWidget);
+        expect(khatmaFinder, findsOneWidget);
+
+        // Tap the second goal ('ختمة القرآن') -> opens its GoalDetailScreen.
+        await tester.tap(khatmaFinder);
+        await tester.pumpAndSettle();
+        expect(find.byType(GoalDetailScreen), findsOneWidget);
+        expect(find.text('ختمة القرآن'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'JourneyScreen opens GoalDetailScreen when tapping a goal',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final repo = QuranRepository();
+        repo.loadFromMemory(
+          surahs: const [
+            Surah(
+              id: 18,
+              name: 'سورة الكهف',
+              englishName: 'Al-Kahf',
+              revelationType: 'meccan',
+              startPage: 293,
+              ayahs: [
+                Ayah(
+                  numberInSurah: 1,
+                  globalNumber: 2141,
+                  text: 'ٱلْحَمْدُ لِلَّهِ ٱلَّذِيٓ أَنزَلَ عَلَىٰ عَبْدِهِ ٱلْكِتَٰبَ',
+                  juz: 15,
+                  page: 293,
+                ),
+              ],
+            ),
+          ],
+          reciters: const [],
+        );
+
+        final appState = AppState(repository: repo);
+        await appState.initialize(skipAssetLoad: true);
+        final now = DateTime(2026, 12, 29, 10, 0);
+        await appState.saveSmartGoal(
+          SmartGoal(
+            id: 'goal-journey',
+            title: 'ورد الكهف',
+            category: SmartGoalCategory.read,
+            frequency: SmartGoalFrequency.friday,
+            rangeMode: GoalRangeMode.surah,
+            targetSurahId: 18,
+            portionUnit: GoalPortionUnit.surah,
+            portionAmount: 1,
+            targetAyahCount: 1,
+            startDate: now,
+            createdAt: now,
+          ),
+        );
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: appState,
+            child: const MaterialApp(
+              home: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Scaffold(
+                  body: JourneyScreen(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final goalFinder = find.text('ورد الكهف');
+        await tester.scrollUntilVisible(
+          goalFinder,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(goalFinder);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GoalDetailScreen), findsOneWidget);
+        expect(find.text('تفاصيل الهدف'), findsOneWidget);
+        expect(find.text('ورد الكهف'), findsOneWidget);
       },
     );
   });

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/goal_detail_screen.dart';
 import 'package:quran_ai/ui/screens/mutashabihat_screen.dart';
@@ -551,99 +552,160 @@ class _HomeGoalTrackingCard extends StatelessWidget {
     final completed = state.completedGoalsCount(now);
     final total = state.smartGoals.length;
     final progress = state.overallGoalsProgress(now);
-    final nextGoal = state.smartGoals.firstWhere(
-      (g) => !g.isCompletedForPeriod(now),
-      orElse: () => state.smartGoals.first,
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.track_changes_rounded,
+                    color: AppColors.mint,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'متابعة الأهداف',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              TextButton(
+                onPressed: onOpenGoalsTab,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  '$completed/$total مكتمل',
+                  style: TextStyle(
+                    color: AppColors.mint,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 6,
+              backgroundColor: AppColors.surfaceElevated,
+              color: AppColors.mint,
+            ),
+          ),
+          for (final goal in state.smartGoals) ...[
+            const SizedBox(height: 10),
+            _HomeGoalRow(goal: goal, now: now),
+          ],
+        ],
+      ),
     );
+  }
+}
+
+class _HomeGoalRow extends StatelessWidget {
+  final SmartGoal goal;
+  final DateTime now;
+
+  const _HomeGoalRow({
+    required this.goal,
+    required this.now,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final done = goal.isCompletedForPeriod(now);
+    final goalProgress = goal.progressRatio(now);
+    final currentAyahs = goal.currentProgressCount(now);
 
     return Material(
-      color: AppColors.surface,
+      color: AppColors.surfaceElevated,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: done
+              ? AppColors.mint.withValues(alpha: 0.4)
+              : AppColors.border,
+        ),
       ),
       child: InkWell(
         onTap: () {
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => GoalDetailScreen(goalId: nextGoal.id),
+              builder: (_) => GoalDetailScreen(goalId: goal.id),
             ),
           );
         },
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.track_changes_rounded,
-                        color: AppColors.mint,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'متابعة الأهداف',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  TextButton(
-                    onPressed: onOpenGoalsTab,
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      '$completed/$total مكتمل',
-                      style: TextStyle(
-                        color: AppColors.mint,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 6,
-                  backgroundColor: AppColors.surfaceElevated,
-                  color: AppColors.mint,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
                 children: [
                   Expanded(
                     child: Text(
-                      nextGoal.isCompletedForPeriod(now)
-                          ? 'أتممت جميع أهدافك الحالية، أحسنت!'
-                          : '${nextGoal.title} (${nextGoal.currentProgressCount(now)}/${nextGoal.targetAyahCount} آية)',
+                      done
+                          ? goal.title
+                          : '${goal.title} ($currentAyahs/${goal.targetAyahCount} آية)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: done
+                            ? AppColors.textMuted
+                            : AppColors.textPrimary,
+                        decoration: done
+                            ? TextDecoration.lineThrough
+                            : TextDecoration.none,
                       ),
                     ),
                   ),
-                  if (!nextGoal.isCompletedForPeriod(now))
+                  const SizedBox(width: 8),
+                  if (done)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.check_circle_rounded,
+                          size: 15,
+                          color: AppColors.mint,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'مكتمل',
+                          style: TextStyle(
+                            color: AppColors.mint,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    )
+                  else
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: Text(
                         'تابع',
                         style: TextStyle(
@@ -654,6 +716,16 @@ class _HomeGoalTrackingCard extends StatelessWidget {
                       ),
                     ),
                 ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: goalProgress,
+                  minHeight: 4,
+                  backgroundColor: AppColors.surface,
+                  color: AppColors.mint,
+                ),
               ),
             ],
           ),

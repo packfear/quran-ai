@@ -4,6 +4,7 @@ import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/add_goal_screen.dart';
+import 'package:quran_ai/ui/screens/goal_detail_screen.dart';
 import 'package:quran_ai/ui/screens/reader_screen.dart';
 
 class JourneyScreen extends StatelessWidget {
@@ -758,23 +759,12 @@ class _SmartGoalsSection extends StatelessWidget {
                         Expanded(
                           child: InkWell(
                             onTap: () {
-                              final resume = goal.resumePosition(now);
-                              final targetId = resume?.surahId ??
-                                  goal.targetSurahId ??
-                                  state.lastSurahId;
-                              final initialAyah =
-                                  resume?.ayahNumber ?? goal.startAyah ?? 1;
-                              final surah = state.repository.getSurah(targetId);
-                              if (surah != null) {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => ReaderScreen(
-                                      surah: surah,
-                                      initialAyahNumber: initialAyah,
-                                    ),
-                                  ),
-                                );
-                              }
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      GoalDetailScreen(goalId: goal.id),
+                                ),
+                              );
                             },
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
