@@ -5,7 +5,6 @@ import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/main_shell.dart';
-import 'package:quran_ai/ui/screens/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,7 +22,7 @@ class QuranAiApp extends StatelessWidget {
   const QuranAiApp({
     super.key,
     required this.appState,
-    this.showSplash = true,
+    this.showSplash = false,
   });
 
   @override
@@ -59,7 +58,7 @@ class QuranAiApp extends StatelessWidget {
                 child: child ?? const SizedBox.shrink(),
               );
             },
-            home: showSplash ? const SplashScreen() : const MainShell(),
+            home: const MainShell(),
           );
         },
       ),
