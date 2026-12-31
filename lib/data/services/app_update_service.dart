@@ -31,6 +31,26 @@ class AppUpdateInfo {
     final mb = assetSizeBytes / (1024 * 1024);
     return '${mb.toStringAsFixed(1)} MB';
   }
+
+  Map<String, dynamic> toJson() => {
+        'tagName': tagName,
+        'latestVersion': latestVersion,
+        'latestBuildNumber': latestBuildNumber,
+        'downloadUrl': downloadUrl,
+        'releaseNotes': releaseNotes,
+        'assetSizeBytes': assetSizeBytes,
+      };
+
+  factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
+    return AppUpdateInfo(
+      tagName: (json['tagName'] as String?) ?? '',
+      latestVersion: (json['latestVersion'] as String?) ?? '',
+      latestBuildNumber: (json['latestBuildNumber'] as num?)?.toInt() ?? 0,
+      downloadUrl: (json['downloadUrl'] as String?) ?? '',
+      releaseNotes: (json['releaseNotes'] as String?) ?? '',
+      assetSizeBytes: (json['assetSizeBytes'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class AppUpdateService {
@@ -215,13 +235,14 @@ class AppUpdateService {
   }
 
   Future<void> _cleanupOldApks(Directory dir, String keepFileName) async {
+    final keepPartName = '$keepFileName.part';
     try {
       await for (final entity in dir.list()) {
         if (entity is File) {
           final name = entity.uri.pathSegments.last;
-          if (name.startsWith('quran_ai_update') &&
-              name.endsWith('.apk') &&
-              name != keepFileName) {
+          final isUpdateFile = name.startsWith('quran_ai_update') &&
+              (name.endsWith('.apk') || name.endsWith('.apk.part'));
+          if (isUpdateFile && name != keepFileName && name != keepPartName) {
             await entity.delete();
           }
         }
@@ -229,6 +250,17 @@ class AppUpdateService {
     } catch (_) {
       // Non-fatal cleanup error.
     }
+  }
+
+  /// Returns how many bytes are already saved in the `.part` file for [info].
+  Future<int> getPartialDownloadBytes(AppUpdateInfo info) async {
+    final apkFile = await _apkFileForUpdate(info);
+    final partFile = File('${apkFile.path}.part');
+    if (!await partFile.exists()) return 0;
+    final len = await partFile.length();
+    if (len <= 0) return 0;
+    if (info.assetSizeBytes > 0 && len > info.assetSizeBytes) return 0;
+    return len;
   }
 
   Future<File?> getCachedApkIfValid(AppUpdateInfo info) async {
@@ -259,34 +291,90 @@ class AppUpdateService {
     }
   }
 
-  /// Downloads the update APK (reusing a valid cached copy for the same tag)
-  /// and opens the Android package installer. Returns the local APK file path.
-  Future<String> downloadAndInstallUpdate(
-    AppUpdateInfo info, {
-    void Function(double progress)? onProgress,
-  }) async {
-    final apkFile = await _apkFileForUpdate(info);
-    await _cleanupOldApks(apkFile.parent, apkFile.uri.pathSegments.last);
+  /// Parses total size from `Content-Range: bytes start-end/total`.
+  static int? parseTotalFromContentRange(String? header) {
+    if (header == null || header.isEmpty) return null;
+    final slashIdx = header.lastIndexOf('/');
+    if (slashIdx < 0 || slashIdx + 1 >= header.length) return null;
+    final totalStr = header.substring(slashIdx + 1).trim();
+    if (totalStr == '*') return null;
+    return int.tryParse(totalStr);
+  }
 
-    final cached = await getCachedApkIfValid(info);
-    if (cached != null) {
-      onProgress?.call(1.0);
-      await installApkFile(cached.path);
-      return cached.path;
+  /// Downloads (or resumes via HTTP Range) the APK for [info] into local temp storage
+  /// WITHOUT opening the installer. Keeps the `.part` file on network errors/cancel so
+  /// the next attempt resumes from where it stopped.
+  Future<String> downloadUpdateApk(
+    AppUpdateInfo info, {
+    void Function(double progress, int receivedBytes, int totalBytes)? onProgress,
+    bool Function()? isCancelled,
+    Directory? overrideTempDir,
+  }) async {
+    final dir = overrideTempDir ?? await getTemporaryDirectory();
+    final apkFile = File('${dir.path}/${_safeFileNameForTag(info.tagName)}');
+    await _cleanupOldApks(dir, apkFile.uri.pathSegments.last);
+
+    if (await apkFile.exists()) {
+      final cachedLen = await apkFile.length();
+      if (cachedLen > 0 &&
+          (info.assetSizeBytes <= 0 || cachedLen == info.assetSizeBytes)) {
+        onProgress?.call(1.0, cachedLen, cachedLen);
+        return apkFile.path;
+      }
     }
 
     final partFile = File('${apkFile.path}.part');
+    var existingBytes = 0;
     if (await partFile.exists()) {
-      await partFile.delete();
+      final len = await partFile.length();
+      if (info.assetSizeBytes > 0 && len > info.assetSizeBytes) {
+        await partFile.delete();
+      } else if (info.assetSizeBytes > 0 && len == info.assetSizeBytes) {
+        if (await apkFile.exists()) await apkFile.delete();
+        await partFile.rename(apkFile.path);
+        onProgress?.call(1.0, len, info.assetSizeBytes);
+        return apkFile.path;
+      } else {
+        existingBytes = len;
+      }
+    }
+
+    if (existingBytes > 0 && info.assetSizeBytes > 0 && onProgress != null) {
+      onProgress(
+        (existingBytes / info.assetSizeBytes).clamp(0.0, 1.0),
+        existingBytes,
+        info.assetSizeBytes,
+      );
     }
 
     final request = http.Request('GET', Uri.parse(info.downloadUrl))
       ..headers['User-Agent'] = 'quran-ai-android';
+    if (existingBytes > 0) {
+      request.headers['Range'] = 'bytes=$existingBytes-';
+    }
+
     final streamed = await _client.send(request).timeout(
           const Duration(seconds: 30),
         );
 
-    if (streamed.statusCode != 200) {
+    if (streamed.statusCode == 416) {
+      await streamed.stream.drain<void>();
+      final currentLen = await partFile.exists() ? await partFile.length() : 0;
+      if (info.assetSizeBytes > 0 && currentLen == info.assetSizeBytes) {
+        if (await apkFile.exists()) await apkFile.delete();
+        await partFile.rename(apkFile.path);
+        onProgress?.call(1.0, currentLen, info.assetSizeBytes);
+        return apkFile.path;
+      }
+      if (await partFile.exists()) {
+        await partFile.delete();
+      }
+      throw Exception('تعذّر استكمال التحميل، يرجى إعادة المحاولة.');
+    }
+
+    final isPartial = streamed.statusCode == 206;
+    if (streamed.statusCode != 200 && !isPartial) {
+      await streamed.stream.drain<void>();
       throw Exception('فشل تحميل التحديث (${streamed.statusCode})');
     }
 
@@ -298,44 +386,81 @@ class AppUpdateService {
       );
     }
 
-    final totalBytes = streamed.contentLength ?? info.assetSizeBytes;
-    var received = 0;
-    final sink = partFile.openWrite();
+    if (!isPartial) {
+      // Server ignored Range header: restart cleanly from byte 0.
+      existingBytes = 0;
+    }
+
+    final rangeTotal = isPartial
+        ? parseTotalFromContentRange(streamed.headers['content-range'])
+        : null;
+    final totalBytes = rangeTotal ??
+        (isPartial && streamed.contentLength != null
+            ? existingBytes + streamed.contentLength!
+            : streamed.contentLength) ??
+        info.assetSizeBytes;
+
+    var received = existingBytes;
+    final sink = partFile.openWrite(
+      mode: isPartial ? FileMode.append : FileMode.write,
+    );
 
     try {
       await for (final chunk in streamed.stream.timeout(
         const Duration(seconds: 45),
       )) {
+        if (isCancelled != null && isCancelled()) {
+          await sink.flush();
+          await sink.close();
+          throw Exception('تم إيقاف التحميل مؤقتاً.');
+        }
         sink.add(chunk);
         received += chunk.length;
         if (totalBytes > 0 && onProgress != null) {
-          onProgress((received / totalBytes).clamp(0.0, 1.0));
+          onProgress(
+            (received / totalBytes).clamp(0.0, 1.0),
+            received,
+            totalBytes,
+          );
         }
       }
       await sink.flush();
-    } catch (e) {
+    } catch (_) {
+      // Preserve `.part` file so the next attempt can resume via HTTP Range!
+      await sink.flush();
       await sink.close();
-      if (await partFile.exists()) {
-        await partFile.delete();
-      }
       rethrow;
     }
     await sink.close();
 
     if (info.assetSizeBytes > 0 && received != info.assetSizeBytes) {
-      if (await partFile.exists()) {
+      // Preserve `.part` if smaller so it can be resumed; delete only if oversized/corrupt.
+      if (received > info.assetSizeBytes && await partFile.exists()) {
         await partFile.delete();
       }
-      throw Exception('التحميل غير مكتمل، يرجى المحاولة مرة أخرى.');
+      throw Exception('التحميل غير مكتمل، اضغط استكمال التحميل للمتابعة.');
     }
 
     if (await apkFile.exists()) {
       await apkFile.delete();
     }
     await partFile.rename(apkFile.path);
-    onProgress?.call(1.0);
-
-    await installApkFile(apkFile.path);
+    onProgress?.call(1.0, received, totalBytes > 0 ? totalBytes : received);
     return apkFile.path;
+  }
+
+  /// Downloads (or resumes) the update APK and opens the Android package installer.
+  Future<String> downloadAndInstallUpdate(
+    AppUpdateInfo info, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final path = await downloadUpdateApk(
+      info,
+      onProgress: onProgress == null
+          ? null
+          : (progress, _, _) => onProgress(progress),
+    );
+    await installApkFile(path);
+    return path;
   }
 }

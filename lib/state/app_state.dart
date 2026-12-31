@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/app_update_service.dart';
+import 'package:quran_ai/data/services/update_background_service.dart';
 import 'package:quran_ai/data/services/backup_service.dart';
 import 'package:quran_ai/data/services/groq_whisper_service.dart';
 import 'package:quran_ai/data/services/notification_service.dart';
@@ -55,10 +56,19 @@ class AppState extends ChangeNotifier {
   bool isCheckingUpdate = false;
   bool isDownloadingUpdate = false;
   double updateDownloadProgress = 0.0;
+  int updateReceivedBytes = 0;
+  int updateTotalBytes = 0;
+  bool get hasPartialUpdateDownload =>
+      updateReceivedBytes > 0 &&
+      (updateTotalBytes <= 0 || updateReceivedBytes < updateTotalBytes);
   String? updateError;
   String? updateStatusMessage;
   String? dismissedUpdateTag;
   String? downloadedUpdateApkPath;
+  bool _backgroundUpdateEnabled = false;
+  StreamSubscription<Map<String, dynamic>?>? _bgProgressSub;
+  StreamSubscription<Map<String, dynamic>?>? _bgCompletedSub;
+  StreamSubscription<Map<String, dynamic>?>? _bgErrorSub;
 
   // Reading / Wird state (defaults match Al-Baqarah, Ayah 1, Page 2)
   int lastSurahId = 2;
@@ -335,6 +345,7 @@ class AppState extends ChangeNotifier {
         selectedTafsirId = downloadedTafsirIds.first;
       }
       currentAppVersion = await updateService.getCurrentVersionLabel();
+      _attachBackgroundUpdateListeners();
       unawaited(checkForUpdates(silent: true));
       unawaited(syncReminders());
     }
@@ -1194,6 +1205,66 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  void _attachBackgroundUpdateListeners() {
+    if (!UpdateBackgroundService.isSupported || _backgroundUpdateEnabled) {
+      return;
+    }
+    _backgroundUpdateEnabled = true;
+
+    _bgProgressSub?.cancel();
+    _bgProgressSub = UpdateBackgroundService.onProgress.listen((event) {
+      if (event == null) return;
+      isDownloadingUpdate = true;
+      updateError = null;
+      updateDownloadProgress =
+          (event['progress'] as num?)?.toDouble() ?? updateDownloadProgress;
+      updateReceivedBytes =
+          (event['receivedBytes'] as num?)?.toInt() ?? updateReceivedBytes;
+      updateTotalBytes =
+          (event['totalBytes'] as num?)?.toInt() ?? updateTotalBytes;
+      notifyListeners();
+    });
+
+    _bgCompletedSub?.cancel();
+    _bgCompletedSub = UpdateBackgroundService.onCompleted.listen((event) async {
+      if (event == null) return;
+      final path = event['path'] as String?;
+      isDownloadingUpdate = false;
+      updateDownloadProgress = 1.0;
+      updateError = null;
+      if (path != null && path.isNotEmpty) {
+        downloadedUpdateApkPath = path;
+        notifyListeners();
+        try {
+          await updateService.installApkFile(path);
+        } catch (e) {
+          updateError = 'تعذّر فتح مثبّت التحديث: $e';
+          notifyListeners();
+        }
+      } else {
+        notifyListeners();
+      }
+    });
+
+    _bgErrorSub?.cancel();
+    _bgErrorSub = UpdateBackgroundService.onError.listen((event) {
+      if (event == null) return;
+      isDownloadingUpdate = false;
+      updateReceivedBytes =
+          (event['receivedBytes'] as num?)?.toInt() ?? updateReceivedBytes;
+      updateTotalBytes =
+          (event['totalBytes'] as num?)?.toInt() ?? updateTotalBytes;
+      updateDownloadProgress =
+          (event['progress'] as num?)?.toDouble() ?? updateDownloadProgress;
+      final cancelled = event['cancelled'] == true;
+      final rawError = (event['error'] as String?) ?? 'تعذّر استكمال التحميل.';
+      updateError = cancelled
+          ? 'تم إيقاف التحميل مؤقتاً.'
+          : 'توقف التحميل: $rawError';
+      notifyListeners();
+    });
+  }
+
   Future<void> checkForUpdates({bool silent = false}) async {
     if (isCheckingUpdate) return;
     isCheckingUpdate = true;
@@ -1208,6 +1279,20 @@ class AppState extends ChangeNotifier {
         overrideCurrentVersion: currentAppVersion,
       );
       availableUpdate = info;
+      if (info != null) {
+        final partialBytes = await updateService.getPartialDownloadBytes(info);
+        updateReceivedBytes = partialBytes;
+        updateTotalBytes = info.assetSizeBytes;
+        if (partialBytes > 0 && info.assetSizeBytes > 0) {
+          updateDownloadProgress =
+              (partialBytes / info.assetSizeBytes).clamp(0.0, 1.0);
+        }
+        final cached = await updateService.getCachedApkIfValid(info);
+        if (cached != null) {
+          downloadedUpdateApkPath = cached.path;
+          updateDownloadProgress = 1.0;
+        }
+      }
       if (info == null && !silent) {
         updateStatusMessage = 'أنت تستخدم أحدث إصدار من التطبيق.';
       } else if (info != null && !silent) {
@@ -1228,9 +1313,21 @@ class AppState extends ChangeNotifier {
     if (update == null || isDownloadingUpdate) return;
 
     isDownloadingUpdate = true;
-    updateDownloadProgress = 0.0;
     updateError = null;
+    updateTotalBytes = update.assetSizeBytes;
+    if (!hasPartialUpdateDownload) {
+      updateDownloadProgress = 0.0;
+    }
     notifyListeners();
+
+    if (_backgroundUpdateEnabled && UpdateBackgroundService.isSupported) {
+      try {
+        await UpdateBackgroundService.startDownload(update);
+        return;
+      } catch (_) {
+        // Fallback cleanly to in-process resumable download below.
+      }
+    }
 
     try {
       final path = await updateService.downloadAndInstallUpdate(
@@ -1242,11 +1339,31 @@ class AppState extends ChangeNotifier {
       );
       downloadedUpdateApkPath = path;
     } catch (e) {
-      updateError = 'فشل تحميل أو تثبيت التحديث: $e';
+      try {
+        updateReceivedBytes =
+            await updateService.getPartialDownloadBytes(update);
+        if (updateReceivedBytes > 0 && update.assetSizeBytes > 0) {
+          updateDownloadProgress =
+              (updateReceivedBytes / update.assetSizeBytes).clamp(0.0, 1.0);
+        }
+      } catch (_) {}
+      updateError = hasPartialUpdateDownload
+          ? 'توقف التحميل عند ${(updateDownloadProgress * 100).round()}%، يمكنك استكمال التحميل.'
+          : 'فشل تحميل أو تثبيت التحديث: $e';
     } finally {
       isDownloadingUpdate = false;
       notifyListeners();
     }
+  }
+
+  Future<void> pauseUpdateDownload() async {
+    if (!isDownloadingUpdate) return;
+    if (_backgroundUpdateEnabled && UpdateBackgroundService.isSupported) {
+      await UpdateBackgroundService.cancelDownload();
+    }
+    isDownloadingUpdate = false;
+    updateError = 'تم إيقاف التحميل مؤقتاً.';
+    notifyListeners();
   }
 
   Future<void> retryInstallDownloadedUpdate() async {
@@ -1278,6 +1395,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('dismissedUpdateTag', update.tagName);
+  }
+
+  @override
+  void dispose() {
+    _bgProgressSub?.cancel();
+    _bgCompletedSub?.cancel();
+    _bgErrorSub?.cancel();
+    super.dispose();
   }
 
   Future<void> refreshDownloadedTafsirs() async {

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
@@ -1570,6 +1572,86 @@ void main() {
         // 4. Verify Tajweed colors render in paper mode (light mode)
         expect(hasTajweedColor(TajweedRule.madd.color(isDark: false)), isTrue);
         expect(hasTajweedColor(TajweedRule.idgham.color(isDark: false)), isTrue);
+      },
+    );
+
+    test(
+      'AppUpdateService.downloadUpdateApk resumes via HTTP Range and preserves .part on failure',
+      () async {
+        final fullPayload = utf8.encode('0123456789ABCDEFGHIJ'); // 20 bytes
+        final tempDir = await Directory.systemTemp.createTemp('quran_update_');
+        addTearDown(() async {
+          if (await tempDir.exists()) await tempDir.delete(recursive: true);
+        });
+
+        final info = AppUpdateInfo(
+          tagName: 'v1.0.99+100',
+          latestVersion: '1.0.99',
+          latestBuildNumber: 100,
+          downloadUrl: 'https://example.com/quran-ai-release.apk',
+          releaseNotes: 'Resumable test',
+          assetSizeBytes: fullPayload.length,
+        );
+
+        // JSON round-trip used across background isolate boundary
+        final roundTrip = AppUpdateInfo.fromJson(info.toJson());
+        expect(roundTrip.tagName, info.tagName);
+        expect(roundTrip.assetSizeBytes, fullPayload.length);
+        expect(
+          AppUpdateService.parseTotalFromContentRange('bytes 10-19/20'),
+          20,
+        );
+
+        String? capturedRangeHeader;
+        var attempt = 0;
+        final mockClient = MockClient.streaming((request, _) async {
+          attempt++;
+          capturedRangeHeader = request.headers['Range'];
+          if (attempt == 1) {
+            // Simulate dropping network after first 10 bytes
+            return http.StreamedResponse(
+              Stream<List<int>>.fromIterable([fullPayload.sublist(0, 10)]),
+              200,
+              contentLength: fullPayload.length,
+              headers: {'content-type': 'application/vnd.android.package-archive'},
+            );
+          }
+          // Second attempt must send Range: bytes=10- and receive 206 Partial Content
+          return http.StreamedResponse(
+            Stream<List<int>>.fromIterable([fullPayload.sublist(10)]),
+            206,
+            contentLength: 10,
+            headers: {
+              'content-type': 'application/vnd.android.package-archive',
+              'content-range': 'bytes 10-19/20',
+            },
+          );
+        });
+
+        final service = AppUpdateService(client: mockClient);
+
+        // Attempt 1 fails incomplete, preserving the 10-byte `.part` file
+        await expectLater(
+          service.downloadUpdateApk(info, overrideTempDir: tempDir),
+          throwsException,
+        );
+        final partFile =
+            File('${tempDir.path}/quran_ai_update_v1.0.99_100.apk.part');
+        expect(await partFile.exists(), isTrue);
+        expect(await partFile.length(), 10);
+
+        // Attempt 2 sends Range: bytes=10- and completes cleanly
+        final progressValues = <double>[];
+        final apkPath = await service.downloadUpdateApk(
+          info,
+          overrideTempDir: tempDir,
+          onProgress: (p, _, _) => progressValues.add(p),
+        );
+        expect(capturedRangeHeader, 'bytes=10-');
+        expect(await partFile.exists(), isFalse);
+        final apkBytes = await File(apkPath).readAsBytes();
+        expect(utf8.decode(apkBytes), '0123456789ABCDEFGHIJ');
+        expect(progressValues.last, 1.0);
       },
     );
   });

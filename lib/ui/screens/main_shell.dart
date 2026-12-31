@@ -145,7 +145,11 @@ class _MainShellState extends State<MainShell> {
                   backgroundColor: AppColors.mint,
                   foregroundColor: AppColors.background,
                 ),
-                child: const Text('تحديث الآن'),
+                child: Text(
+                  watched.hasPartialUpdateDownload
+                      ? 'استكمال التحميل'
+                      : 'تحديث الآن',
+                ),
               ),
             ],
           );
@@ -315,6 +319,15 @@ class _UpdateStatusBanner extends StatelessWidget {
     final percent = (state.updateDownloadProgress * 100).round();
     final Color accentColor =
         showError ? AppColors.error : AppColors.mint;
+    final recMb = state.updateReceivedBytes > 0
+        ? (state.updateReceivedBytes / (1024 * 1024)).toStringAsFixed(1)
+        : null;
+    final totMb = state.updateTotalBytes > 0
+        ? (state.updateTotalBytes / (1024 * 1024)).toStringAsFixed(1)
+        : null;
+    final sizeDetail = recMb != null && totMb != null
+        ? ' ($recMb / $totMb MB)'
+        : '';
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -346,7 +359,7 @@ class _UpdateStatusBanner extends StatelessWidget {
                       ? state.updateError!
                       : (showReady
                           ? 'اكتمل تحميل التحديث وجاهز للتثبيت'
-                          : 'جاري تحميل التحديث... $percent%'),
+                          : 'جاري تحميل التحديث... $percent%$sizeDetail'),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -356,6 +369,22 @@ class _UpdateStatusBanner extends StatelessWidget {
                   ),
                 ),
               ),
+              if (showDownloading)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'إيقاف مؤقت',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 30,
+                    minHeight: 30,
+                  ),
+                  icon: Icon(
+                    Icons.pause_rounded,
+                    size: 20,
+                    color: AppColors.textSecondary,
+                  ),
+                  onPressed: () => state.pauseUpdateDownload(),
+                ),
               if (showReady)
                 TextButton(
                   onPressed: () => state.retryInstallDownloadedUpdate(),
@@ -372,7 +401,11 @@ class _UpdateStatusBanner extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     foregroundColor: AppColors.mint,
                   ),
-                  child: const Text('إعادة المحاولة'),
+                  child: Text(
+                    state.hasPartialUpdateDownload
+                        ? 'استكمال التحميل'
+                        : 'إعادة المحاولة',
+                  ),
                 ),
               if (!showDownloading)
                 IconButton(
