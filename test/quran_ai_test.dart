@@ -24,6 +24,7 @@ import 'package:quran_ai/ui/screens/goal_detail_screen.dart';
 import 'package:quran_ai/ui/screens/goal_sessions_screen.dart';
 import 'package:quran_ai/ui/screens/home_screen.dart';
 import 'package:quran_ai/ui/screens/journey_screen.dart';
+import 'package:quran_ai/ui/screens/reader_screen.dart';
 import 'package:quran_ai/ui/widgets/tafsir_sheet.dart';
 
 void main() {
@@ -1443,6 +1444,132 @@ void main() {
         expect(find.byType(GoalDetailScreen), findsOneWidget);
         expect(find.text('تفاصيل الهدف'), findsOneWidget);
         expect(find.text('ورد الكهف'), findsOneWidget);
+      },
+    );
+
+    test(
+      'TajweedColorizer.analyzeByWords detects cross-word Idgham past tanween carrier and Warsh combining hamza',
+      () {
+        const words = ['هُدًۭى', 'لِّلْمُتَّقِينَ'];
+        final byWords = TajweedColorizer.analyzeByWords(
+          words,
+          riwayah: QuranRiwayah.hafs,
+        );
+        expect(byWords.length, 2);
+        expect(
+          byWords[0].any((seg) => seg.rule == TajweedRule.idgham),
+          isTrue,
+        );
+        expect(
+          TajweedRule.madd.color(isDark: true),
+          isNot(TajweedRule.madd.color(isDark: false)),
+        );
+
+        // Warsh combining hamza above (\u0654) followed by madd letter
+        final warshSegs = TajweedColorizer.analyze(
+          'ا\u0654َامَنُوا',
+          riwayah: QuranRiwayah.warsh,
+        );
+        expect(
+          warshSegs.any((seg) => seg.rule == TajweedRule.madd),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'ReaderScreen hides palette icon, syncs options sheet theme, and renders Tajweed colors in paper & cards modes',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        const surah = Surah(
+          id: 2,
+          name: 'سورة البقرة',
+          englishName: 'Al-Baqarah',
+          revelationType: 'medinan',
+          startPage: 2,
+          ayahs: [
+            Ayah(
+              numberInSurah: 1,
+              globalNumber: 8,
+              text: 'وَلَا ٱلضَّآلِّينَ هُدًۭى لِّلْمُتَّقِينَ',
+              juz: 1,
+              page: 2,
+            ),
+          ],
+        );
+        final repo = QuranRepository();
+        repo.loadFromMemory(surahs: const [surah], reciters: const []);
+
+        final appState = AppState(repository: repo);
+        await appState.initialize(skipAssetLoad: true);
+        await appState.setTajweedEnabled(true);
+        await appState.setThemeMode(ThemeMode.dark);
+        await appState.setMushafDisplayMode(MushafDisplayMode.cards);
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: appState,
+            child: Consumer<AppState>(
+              builder: (_, s, __) => MaterialApp(
+                theme: AppTheme.lightTheme(),
+                darkTheme: AppTheme.darkTheme(),
+                themeMode: s.themeMode,
+                home: const Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: ReaderScreen(surah: surah),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Palette icon removed from ReaderScreen AppBar
+        expect(find.byIcon(Icons.palette_outlined), findsNothing);
+
+        // 2. Verify Tajweed colors render in active card (dark mode)
+        bool hasTajweedColor(Color expected) {
+          final richTexts = tester.widgetList<RichText>(find.byType(RichText));
+          for (final rt in richTexts) {
+            final root = rt.text;
+            if (root is TextSpan) {
+              var found = false;
+              root.visitChildren((span) {
+                if (span is TextSpan && span.style?.color == expected) {
+                  found = true;
+                  return false;
+                }
+                return true;
+              });
+              if (found) return true;
+            }
+          }
+          return false;
+        }
+
+        expect(hasTajweedColor(TajweedRule.madd.color(isDark: true)), isTrue);
+        expect(hasTajweedColor(TajweedRule.idgham.color(isDark: true)), isTrue);
+
+        // 3. Open Mushaf options sheet and switch dark -> light inside modal
+        await tester.tap(find.byTooltip('تبديل نمط المصحف والمحرك'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Switch), findsNothing);
+        expect(find.text('نهاري'), findsOneWidget);
+
+        await tester.tap(find.text('نهاري'));
+        await tester.pumpAndSettle();
+
+        final heading = tester.widget<Text>(find.text('الرؤية'));
+        expect(heading.style?.color, AppColors.textPrimary);
+        expect(appState.themeMode, ThemeMode.light);
+
+        // Switch to paper continuous mode and close sheet
+        await tester.tap(find.text('مصحف ورقي متصل (جميع السور)'));
+        await tester.pumpAndSettle();
+
+        // 4. Verify Tajweed colors render in paper mode (light mode)
+        expect(hasTajweedColor(TajweedRule.madd.color(isDark: false)), isTrue);
+        expect(hasTajweedColor(TajweedRule.idgham.color(isDark: false)), isTrue);
       },
     );
   });

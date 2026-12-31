@@ -895,28 +895,41 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void _showMushafOptionsSheet(BuildContext context, AppState state) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: AppColors.surface,
+      backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            final watched = context.watch<AppState>();
+      builder: (modalCtx) {
+        return Consumer<AppState>(
+          builder: (ctx, watched, _) {
+            final brightness = watched.themeMode == ThemeMode.system
+                ? MediaQuery.platformBrightnessOf(ctx)
+                : (watched.themeMode == ThemeMode.dark
+                    ? Brightness.dark
+                    : Brightness.light);
+            AppColors.syncBrightness(brightness);
+
             final currentMode = watched.mushafDisplayMode;
             final currentEngine = watched.recitationEngine;
             final currentFontSize = watched.quranFontSize;
 
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
+            return Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                  Text(
                     'نمط عرض المصحف والمحرك',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   _MushafOptionTile(
@@ -925,7 +938,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     icon: Icons.view_agenda_outlined,
                     selected: currentMode == MushafDisplayMode.cards,
                     onTap: () {
-                      state.setMushafDisplayMode(MushafDisplayMode.cards);
+                      watched.setMushafDisplayMode(MushafDisplayMode.cards);
                       Navigator.pop(ctx);
                       _scrollToActiveAyah();
                     },
@@ -937,7 +950,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     icon: Icons.menu_book_rounded,
                     selected: currentMode == MushafDisplayMode.paperContinuous,
                     onTap: () {
-                      state.setMushafDisplayMode(
+                      watched.setMushafDisplayMode(
                           MushafDisplayMode.paperContinuous);
                       Navigator.pop(ctx);
                     },
@@ -949,7 +962,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     icon: Icons.auto_stories_rounded,
                     selected: currentMode == MushafDisplayMode.paperPaged,
                     onTap: () {
-                      state.setMushafDisplayMode(MushafDisplayMode.paperPaged);
+                      watched
+                          .setMushafDisplayMode(MushafDisplayMode.paperPaged);
                       Navigator.pop(ctx);
                       final targetPage = (_currentPageNumber - 1).clamp(0, 603);
                       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -960,9 +974,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     },
                   ),
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     'الرؤية',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -974,16 +991,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           ),
                           selected: watched.themeMode == ThemeMode.light,
                           selectedColor: AppColors.mint,
+                          backgroundColor: AppColors.surfaceElevated,
+                          side: BorderSide(
+                            color: watched.themeMode == ThemeMode.light
+                                ? AppColors.mint
+                                : AppColors.border,
+                          ),
+                          checkmarkColor: AppColors.background,
                           labelStyle: TextStyle(
                             color: watched.themeMode == ThemeMode.light
                                 ? AppColors.background
                                 : AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
-                          onSelected: (_) {
-                            state.setThemeMode(ThemeMode.light);
-                            setModalState(() {});
-                          },
+                          onSelected: (_) =>
+                              watched.setThemeMode(ThemeMode.light),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -994,44 +1016,58 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           ),
                           selected: watched.themeMode == ThemeMode.dark,
                           selectedColor: AppColors.mint,
+                          backgroundColor: AppColors.surfaceElevated,
+                          side: BorderSide(
+                            color: watched.themeMode == ThemeMode.dark
+                                ? AppColors.mint
+                                : AppColors.border,
+                          ),
+                          checkmarkColor: AppColors.background,
                           labelStyle: TextStyle(
                             color: watched.themeMode == ThemeMode.dark
                                 ? AppColors.background
                                 : AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
-                          onSelected: (_) {
-                            state.setThemeMode(ThemeMode.dark);
-                            setModalState(() {});
-                          },
+                          onSelected: (_) =>
+                              watched.setThemeMode(ThemeMode.dark),
                         ),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: ChoiceChip(
                           label: const Center(
-                            child: Text('النظام', style: TextStyle(fontSize: 12)),
+                            child:
+                                Text('النظام', style: TextStyle(fontSize: 12)),
                           ),
                           selected: watched.themeMode == ThemeMode.system,
                           selectedColor: AppColors.mint,
+                          backgroundColor: AppColors.surfaceElevated,
+                          side: BorderSide(
+                            color: watched.themeMode == ThemeMode.system
+                                ? AppColors.mint
+                                : AppColors.border,
+                          ),
+                          checkmarkColor: AppColors.background,
                           labelStyle: TextStyle(
                             color: watched.themeMode == ThemeMode.system
                                 ? AppColors.background
                                 : AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
-                          onSelected: (_) {
-                            state.setThemeMode(ThemeMode.system);
-                            setModalState(() {});
-                          },
+                          onSelected: (_) =>
+                              watched.setThemeMode(ThemeMode.system),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     'الرواية',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -1041,16 +1077,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           label: const Center(child: Text('حفص عن عاصم')),
                           selected: watched.riwayah == QuranRiwayah.hafs,
                           selectedColor: AppColors.mint,
+                          backgroundColor: AppColors.surfaceElevated,
+                          side: BorderSide(
+                            color: watched.riwayah == QuranRiwayah.hafs
+                                ? AppColors.mint
+                                : AppColors.border,
+                          ),
+                          checkmarkColor: AppColors.background,
                           labelStyle: TextStyle(
                             color: watched.riwayah == QuranRiwayah.hafs
                                 ? AppColors.background
                                 : AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
-                          onSelected: (_) {
-                            state.setRiwayah(QuranRiwayah.hafs);
-                            setModalState(() {});
-                          },
+                          onSelected: (_) =>
+                              watched.setRiwayah(QuranRiwayah.hafs),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -1059,24 +1100,32 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           label: const Center(child: Text('ورش عن نافع')),
                           selected: watched.riwayah == QuranRiwayah.warsh,
                           selectedColor: AppColors.mint,
+                          backgroundColor: AppColors.surfaceElevated,
+                          side: BorderSide(
+                            color: watched.riwayah == QuranRiwayah.warsh
+                                ? AppColors.mint
+                                : AppColors.border,
+                          ),
+                          checkmarkColor: AppColors.background,
                           labelStyle: TextStyle(
                             color: watched.riwayah == QuranRiwayah.warsh
                                 ? AppColors.background
                                 : AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
-                          onSelected: (_) {
-                            state.setRiwayah(QuranRiwayah.warsh);
-                            setModalState(() {});
-                          },
+                          onSelected: (_) =>
+                              watched.setRiwayah(QuranRiwayah.warsh),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     'محرك التسميع',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -1090,17 +1139,22 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           selected:
                               currentEngine == RecitationEngine.groqWhisper,
                           selectedColor: AppColors.mint,
+                          backgroundColor: AppColors.surfaceElevated,
+                          side: BorderSide(
+                            color:
+                                currentEngine == RecitationEngine.groqWhisper
+                                    ? AppColors.mint
+                                    : AppColors.border,
+                          ),
+                          checkmarkColor: AppColors.background,
                           labelStyle: TextStyle(
                             color: currentEngine == RecitationEngine.groqWhisper
                                 ? AppColors.background
                                 : AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
-                          onSelected: (_) {
-                            state.setRecitationEngine(
-                                RecitationEngine.groqWhisper);
-                            setModalState(() {});
-                          },
+                          onSelected: (_) => watched.setRecitationEngine(
+                              RecitationEngine.groqWhisper),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -1113,6 +1167,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           selected:
                               currentEngine == RecitationEngine.tarteelWhisper,
                           selectedColor: AppColors.mint,
+                          backgroundColor: AppColors.surfaceElevated,
+                          side: BorderSide(
+                            color: currentEngine ==
+                                    RecitationEngine.tarteelWhisper
+                                ? AppColors.mint
+                                : AppColors.border,
+                          ),
+                          checkmarkColor: AppColors.background,
                           labelStyle: TextStyle(
                             color: currentEngine ==
                                     RecitationEngine.tarteelWhisper
@@ -1120,11 +1182,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                 : AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
-                          onSelected: (_) {
-                            state.setRecitationEngine(
-                                RecitationEngine.tarteelWhisper);
-                            setModalState(() {});
-                          },
+                          onSelected: (_) => watched.setRecitationEngine(
+                              RecitationEngine.tarteelWhisper),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -1137,18 +1196,22 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           selected:
                               currentEngine == RecitationEngine.localSpeech,
                           selectedColor: AppColors.mint,
+                          backgroundColor: AppColors.surfaceElevated,
+                          side: BorderSide(
+                            color:
+                                currentEngine == RecitationEngine.localSpeech
+                                    ? AppColors.mint
+                                    : AppColors.border,
+                          ),
+                          checkmarkColor: AppColors.background,
                           labelStyle: TextStyle(
-                            color: currentEngine ==
-                                    RecitationEngine.localSpeech
+                            color: currentEngine == RecitationEngine.localSpeech
                                 ? AppColors.background
                                 : AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
-                          onSelected: (_) {
-                            state.setRecitationEngine(
-                                RecitationEngine.localSpeech);
-                            setModalState(() {});
-                          },
+                          onSelected: (_) => watched.setRecitationEngine(
+                              RecitationEngine.localSpeech),
                         ),
                       ),
                     ],
@@ -1157,9 +1220,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'حجم الخط',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                       Text(
                         '${currentFontSize.round()}',
@@ -1176,12 +1242,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     max: 36,
                     divisions: 9,
                     activeColor: AppColors.mint,
-                    onChanged: (v) {
-                      state.updateSettings(fontSize: v);
-                      setModalState(() {});
-                    },
+                    inactiveColor: AppColors.surfaceElevated,
+                    onChanged: (v) => watched.updateSettings(fontSize: v),
                   ),
                 ],
+              ),
               ),
             );
           },
@@ -1192,6 +1257,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    AppColors.syncBrightness(Theme.of(context).brightness);
     final state = context.watch<AppState>();
     final reciter = state.currentReciter;
     final activeAyah = _activeSurah.ayahs[_activeAyahIndex];
@@ -1204,7 +1270,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_activeSurah.name),
+            Text(
+              _activeSurah.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             Text(
               'الجزء ${activeAyah.juz} • الصفحة $_currentPageNumber',
               style: TextStyle(
@@ -1216,16 +1286,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            onPressed: () => state.setTajweedEnabled(!state.tajweedEnabled),
-            icon: Icon(
-              Icons.palette_outlined,
-              color: state.tajweedEnabled ? AppColors.mint : null,
-            ),
-            tooltip: state.tajweedEnabled
-                ? 'إيقاف تلوين التجويد'
-                : 'تفعيل تلوين التجويد',
-          ),
           IconButton(
             onPressed: () => _showMushafOptionsSheet(context, state),
             icon: const Icon(Icons.menu_book_rounded),
@@ -1466,6 +1526,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
         surah.id == _activeSurah.id && indexInSurah == _activeAyahIndex;
     final alignment = _alignments['${surah.id}:${ayah.numberInSurah}'];
     final words = ArabicNormalizer.splitWords(_cleanAyahText(surah.id, ayah));
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tajweedWords = state.tajweedEnabled
+        ? TajweedColorizer.analyzeByWords(words, riwayah: state.riwayah)
+        : null;
 
     final tapRecognizer = TapGestureRecognizer()
       ..onTap = () {
@@ -1519,15 +1583,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
         color: styleResult.color,
       ).copyWith(backgroundColor: styleResult.bgColor);
 
-      if (state.tajweedEnabled &&
+      if (tajweedWords != null &&
+          wIdx < tajweedWords.length &&
           wordResult == null &&
           !styleResult.isHidden &&
           nextWordIndex != wIdx) {
-        final tajweedSpans = TajweedColorizer.buildSpans(
-          '${styleResult.displayText} ',
-          riwayah: state.riwayah,
+        final tajweedSpans = TajweedColorizer.spansFromSegments(
+          tajweedWords[wIdx],
           baseStyle: baseWordStyle,
-          isDark: AppColors.isDark,
+          isDark: isDark,
+          suffix: ' ',
         );
         for (final s in tajweedSpans) {
           spans.add(
@@ -1977,6 +2042,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }) {
     final cleanText = _cleanAyahText(surahId, ayah);
     final appState = context.read<AppState>();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     // Fast path for non-active, unaligned cards: single Text/RichText widget instead of 50+ Wrap children
     if (alignment == null && !hideUnrevealed && !isActiveAyah) {
       final baseStyle = AppTheme.quranTextStyle(fontSize: fontSize);
@@ -1987,7 +2053,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
               cleanText,
               riwayah: appState.riwayah,
               baseStyle: baseStyle,
-              isDark: AppColors.isDark,
+              isDark: isDark,
             ),
           ),
           textDirection: TextDirection.rtl,
@@ -2001,6 +2067,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
 
     final words = ArabicNormalizer.splitWords(cleanText);
+    final tajweedWords = appState.tajweedEnabled
+        ? TajweedColorizer.analyzeByWords(words, riwayah: appState.riwayah)
+        : null;
     int? nextWordIndex;
     if (isActiveAyah && (_isListening || alignment != null)) {
       if (alignment == null) {
@@ -2046,6 +2115,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
           );
         }
 
+        final wordStyle =
+            AppTheme.quranTextStyle(fontSize: fontSize, color: vis.color);
+        final useTajweed = tajweedWords != null &&
+            i < tajweedWords.length &&
+            wordResult == null &&
+            nextWordIndex != i;
+
         return Container(
           padding: vis.bgColor != null
               ? const EdgeInsets.symmetric(horizontal: 4, vertical: 1)
@@ -2056,10 +2132,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   borderRadius: BorderRadius.circular(6),
                 )
               : null,
-          child: Text(
-            vis.displayText,
-            style: AppTheme.quranTextStyle(fontSize: fontSize, color: vis.color),
-          ),
+          child: useTajweed
+              ? Text.rich(
+                  TextSpan(
+                    children: TajweedColorizer.spansFromSegments(
+                      tajweedWords[i],
+                      baseStyle: wordStyle,
+                      isDark: isDark,
+                    ),
+                  ),
+                  textDirection: TextDirection.rtl,
+                )
+              : Text(
+                  vis.displayText,
+                  style: wordStyle,
+                ),
         );
       }),
     );
@@ -2386,9 +2473,10 @@ class _MushafOptionTile extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 14.5,
+                      color: AppColors.textPrimary,
                     ),
                   ),
                   Text(

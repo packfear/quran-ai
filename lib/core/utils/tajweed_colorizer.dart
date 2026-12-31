@@ -107,12 +107,28 @@ class TajweedColorizer {
   static bool _isWhitespace(String cluster) =>
       cluster.trim().isEmpty;
 
-  static int? _nextLetterIndex(List<String> clusters, int fromIndex) {
+  static int? _nextLetterIndex(
+    List<String> clusters,
+    int fromIndex, {
+    bool skipTanweenCarrier = false,
+  }) {
+    var skippedCarrier = false;
     for (var i = fromIndex + 1; i < clusters.length; i++) {
       final c = clusters[i];
-      if (!_isWhitespace(c) && _isArabicLetter(c.codeUnitAt(0))) {
-        return i;
+      if (_isWhitespace(c)) continue;
+      final code = c.codeUnitAt(0);
+      if (!_isArabicLetter(code)) continue;
+      if (skipTanweenCarrier && !skippedCarrier) {
+        final base = c[0];
+        if ((base == 'ا' || base == 'ى') &&
+            !_hasVowel(c) &&
+            !_hasShaddah(c) &&
+            !_hasSukun(c)) {
+          skippedCarrier = true;
+          continue;
+        }
       }
+      return i;
     }
     return null;
   }
@@ -136,8 +152,8 @@ class TajweedColorizer {
       _vowels.any(cluster.contains);
 
   /// Analyzes [text] and returns ordered [TajweedSegment]s whose concatenation
-  /// equals [text]. Supports basic Hafs vs. Warsh distinctions (e.g., Badal madd
-  /// and extended madd indicators in Warsh).
+  /// equals [text]. Supports Hafs vs. Warsh distinctions (e.g., Badal madd
+  /// including combining hamza `\u0654` and extended madd indicators in Warsh).
   static List<TajweedSegment> analyze(
     String text, {
     QuranRiwayah riwayah = QuranRiwayah.hafs,
@@ -184,7 +200,11 @@ class TajweedColorizer {
           (_hasSukun(cluster) || (!_hasVowel(cluster) && !_hasShaddah(cluster)));
       final isTanween = _hasTanween(cluster);
       if (isNoonSakinah || isTanween) {
-        final nextIdx = _nextLetterIndex(clusters, i);
+        final nextIdx = _nextLetterIndex(
+          clusters,
+          i,
+          skipTanweenCarrier: isTanween,
+        );
         if (nextIdx != null) {
           final nextBase = clusters[nextIdx][0];
           if (nextBase == 'ب') {
@@ -218,8 +238,14 @@ class TajweedColorizer {
       // 7. Warsh-specific highlight: Madd Al-Badal (hamzah followed by madd letter)
       if (riwayah == QuranRiwayah.warsh && _maddLetters.contains(base)) {
         if (i > 0) {
-          final prevBase = clusters[i - 1][0];
-          if (prevBase == 'ء' || prevBase == 'أ' || prevBase == 'إ' || prevBase == 'آ') {
+          final prevCluster = clusters[i - 1];
+          final prevBase = prevCluster[0];
+          final prevIsHamza = prevBase == 'ء' ||
+              prevBase == 'أ' ||
+              prevBase == 'إ' ||
+              prevBase == 'آ' ||
+              prevCluster.contains('\u0654');
+          if (prevIsHamza) {
             rules[i] = TajweedRule.madd;
             continue;
           }
@@ -255,15 +281,44 @@ class TajweedColorizer {
     return segments;
   }
 
-  /// Builds styled [InlineSpan]s for [text] preserving the exact base style.
-  static List<TextSpan> buildSpans(
-    String text, {
-    required QuranRiwayah riwayah,
+  /// Analyzes the full [words] sequence together (so cross-word rules like
+  /// Idgham/Ikhfa work accurately) and returns per-word [TajweedSegment] lists.
+  static List<List<TajweedSegment>> analyzeByWords(
+    List<String> words, {
+    QuranRiwayah riwayah = QuranRiwayah.hafs,
+  }) {
+    if (words.isEmpty) return const [];
+    final joined = words.join(' ');
+    final fullSegments = analyze(joined, riwayah: riwayah);
+    final result = List<List<TajweedSegment>>.generate(
+      words.length,
+      (_) => <TajweedSegment>[],
+    );
+
+    var wordIdx = 0;
+    for (final seg in fullSegments) {
+      final parts = seg.text.split(' ');
+      for (var p = 0; p < parts.length; p++) {
+        final chunk = parts[p];
+        if (chunk.isNotEmpty && wordIdx < result.length) {
+          result[wordIdx].add(TajweedSegment(chunk, seg.rule));
+        }
+        if (p < parts.length - 1 && wordIdx < result.length - 1) {
+          wordIdx++;
+        }
+      }
+    }
+    return result;
+  }
+
+  /// Converts pre-analyzed [segments] into styled [TextSpan]s.
+  static List<TextSpan> spansFromSegments(
+    List<TajweedSegment> segments, {
     required TextStyle baseStyle,
     required bool isDark,
+    String suffix = '',
   }) {
-    final segments = analyze(text, riwayah: riwayah);
-    return segments
+    final spans = segments
         .map(
           (seg) => TextSpan(
             text: seg.text,
@@ -273,5 +328,23 @@ class TajweedColorizer {
           ),
         )
         .toList();
+    if (suffix.isNotEmpty) {
+      spans.add(TextSpan(text: suffix, style: baseStyle));
+    }
+    return spans;
+  }
+
+  /// Builds styled [InlineSpan]s for [text] preserving the exact base style.
+  static List<TextSpan> buildSpans(
+    String text, {
+    required QuranRiwayah riwayah,
+    required TextStyle baseStyle,
+    required bool isDark,
+  }) {
+    return spansFromSegments(
+      analyze(text, riwayah: riwayah),
+      baseStyle: baseStyle,
+      isDark: isDark,
+    );
   }
 }
