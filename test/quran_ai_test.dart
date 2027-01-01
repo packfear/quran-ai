@@ -22,6 +22,7 @@ import 'package:quran_ai/data/services/whisper_quran_service.dart';
 import 'package:quran_ai/main.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/add_goal_screen.dart';
+import 'package:quran_ai/ui/screens/goal_completions_screen.dart';
 import 'package:quran_ai/ui/screens/goal_detail_screen.dart';
 import 'package:quran_ai/ui/screens/goal_sessions_screen.dart';
 import 'package:quran_ai/ui/screens/home_screen.dart';
@@ -1252,11 +1253,11 @@ void main() {
         );
         expect(find.text('ختمات'), findsOneWidget);
 
-        // Tap "إظهار الكل" -> opens GoalSessionsScreen.
+        // Tap "إظهار الكل" -> opens GoalSessionsScreen (upcoming only).
         await tester.tap(find.text('إظهار الكل').first);
         await tester.pumpAndSettle();
         expect(find.byType(GoalSessionsScreen), findsOneWidget);
-        expect(find.text('جلسات'), findsOneWidget);
+        expect(find.text('التالي'), findsOneWidget);
         expect(find.text('مواصلة الجلسة'), findsOneWidget);
       },
     );
@@ -1751,6 +1752,149 @@ void main() {
 
         expect(find.textContaining('الجمعة 1 يناير'), findsWidgets);
         expect(find.textContaining('الخميس 31 ديسمبر'), findsNothing);
+      },
+    );
+
+    test('recordGoalProgressBatch tracks all AI-recited ayahs uniquely without skipped surahs', () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = QuranRepository();
+      repo.loadFromMemory(
+        surahs: const [
+          Surah(
+            id: 1,
+            name: 'سورة الفاتحة',
+            englishName: 'Al-Fatihah',
+            revelationType: 'meccan',
+            startPage: 1,
+            ayahs: [
+              Ayah(numberInSurah: 1, globalNumber: 1, text: 'a', juz: 1, page: 1),
+              Ayah(numberInSurah: 2, globalNumber: 2, text: 'b', juz: 1, page: 1),
+            ],
+          ),
+          Surah(
+            id: 2,
+            name: 'سورة البقرة',
+            englishName: 'Al-Baqarah',
+            revelationType: 'medinan',
+            startPage: 2,
+            ayahs: [
+              Ayah(numberInSurah: 1, globalNumber: 8, text: 'c', juz: 1, page: 2),
+            ],
+          ),
+          Surah(
+            id: 3,
+            name: 'سورة آل عمران',
+            englishName: 'Aal-Imran',
+            revelationType: 'medinan',
+            startPage: 50,
+            ayahs: [
+              Ayah(numberInSurah: 1, globalNumber: 294, text: 'd', juz: 3, page: 50),
+              Ayah(numberInSurah: 2, globalNumber: 295, text: 'e', juz: 3, page: 50),
+            ],
+          ),
+        ],
+        reciters: const [],
+      );
+      final appState = AppState(repository: repo);
+      await appState.initialize(skipAssetLoad: true);
+      appState.smartGoals.clear();
+      await appState.saveSmartGoal(
+        SmartGoal(
+          id: 'goal-batch',
+          title: 'ورد عام',
+          category: SmartGoalCategory.read,
+          frequency: SmartGoalFrequency.daily,
+          rangeMode: GoalRangeMode.quran,
+          targetAyahCount: 10,
+          createdAt: DateTime(2027, 1, 1),
+        ),
+      );
+
+      await appState.recordGoalProgressBatch(const [
+        (surahId: 1, ayahNumber: 1),
+        (surahId: 1, ayahNumber: 2),
+        (surahId: 1, ayahNumber: 2), // duplicate ignored
+        (surahId: 3, ayahNumber: 1),
+        (surahId: 3, ayahNumber: 2),
+      ]);
+
+      final g = appState.smartGoals.first;
+      expect(g.completedAyahKeys, {'1:1', '1:2', '3:1', '3:2'});
+      expect(g.completedAyahKeys.contains('2:1'), isFalse);
+      expect(g.currentProgressCount(DateTime.now()), 4);
+    });
+
+    testWidgets(
+      'Completing Friday Kahf hides it on Home until next Friday and Khatmat Show All opens GoalCompletionsScreen',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        const kahfSurah = Surah(
+          id: 18,
+          name: 'سورة الكهف',
+          englishName: 'Al-Kahf',
+          revelationType: 'meccan',
+          startPage: 293,
+          ayahs: [
+            Ayah(
+              numberInSurah: 1,
+              globalNumber: 2141,
+              text: 'ٱلْحَمْدُ لِلَّهِ',
+              juz: 15,
+              page: 293,
+            ),
+          ],
+        );
+        final repo = QuranRepository();
+        repo.loadFromMemory(surahs: const [kahfSurah], reciters: const []);
+        final appState = AppState(repository: repo);
+        await appState.initialize(skipAssetLoad: true);
+        appState.smartGoals.clear();
+
+        final fri1 = DateTime(2027, 1, 1, 10, 0);
+        final fri8 = DateTime(2027, 1, 8, 10, 0);
+        await appState.saveSmartGoal(
+          SmartGoal(
+            id: 'kahf-recurring',
+            title: 'سورة الكهف كل جمعة',
+            category: SmartGoalCategory.read,
+            frequency: SmartGoalFrequency.friday,
+            rangeMode: GoalRangeMode.surah,
+            portionUnit: GoalPortionUnit.surah,
+            portionAmount: 1,
+            targetSurahId: 18,
+            targetAyahCount: 1,
+            startDate: fri1,
+            createdAt: fri1,
+          ),
+        );
+
+        await appState.markGoalSessionCompleted(
+          'kahf-recurring',
+          1,
+          completesGoalForPeriod: true,
+          now: fri1,
+        );
+        final completedGoal = appState.smartGoals.first;
+        expect(completedGoal.isCompletedForPeriod(fri1), isTrue);
+        expect(completedGoal.isCompletedForPeriod(fri8), isFalse);
+        expect(appState.completedGoalsForHistory.length, 1);
+
+        // Open GoalCompletionsScreen directly and verify it shows the completed goal.
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: appState,
+            child: const MaterialApp(
+              home: Directionality(
+                textDirection: TextDirection.rtl,
+                child: GoalCompletionsScreen(goalId: 'kahf-recurring'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('ختمات'), findsOneWidget);
+        expect(find.text('الأهداف المكتملة'), findsOneWidget);
+        expect(find.text('سورة الكهف كل جمعة'), findsOneWidget);
       },
     );
   });

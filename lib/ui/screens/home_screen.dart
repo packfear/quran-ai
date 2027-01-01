@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/screens/goal_completions_screen.dart';
 import 'package:quran_ai/ui/screens/goal_detail_screen.dart';
 import 'package:quran_ai/ui/screens/mutashabihat_screen.dart';
 import 'package:quran_ai/ui/screens/reader_screen.dart';
@@ -552,6 +553,8 @@ class _HomeGoalTrackingCard extends StatelessWidget {
     final completed = state.completedGoalsCount(now);
     final total = state.smartGoals.length;
     final progress = state.overallGoalsProgress(now);
+    final activeGoals =
+        state.smartGoals.where((g) => !g.isCompletedForPeriod(now)).toList();
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -612,10 +615,51 @@ class _HomeGoalTrackingCard extends StatelessWidget {
               color: AppColors.mint,
             ),
           ),
-          for (final goal in state.smartGoals) ...[
+          if (activeGoals.isEmpty) ...[
             const SizedBox(height: 10),
-            _HomeGoalRow(goal: goal, now: now),
-          ],
+            Row(
+              children: [
+                Icon(Icons.check_circle_rounded, color: AppColors.mint, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'أتممت جميع أهدافك الحالية، أحسنت!',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const GoalCompletionsScreen(),
+                      ),
+                    );
+                  },
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    'عرض الختمات',
+                    style: TextStyle(
+                      color: AppColors.mint,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else
+            for (final goal in activeGoals) ...[
+              const SizedBox(height: 10),
+              _HomeGoalRow(goal: goal, now: now),
+            ],
         ],
       ),
     );

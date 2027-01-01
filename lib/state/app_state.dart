@@ -1070,6 +1070,36 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Records multiple actually-recited ayahs (e.g. from AI recitation) in one
+  /// atomic state update and persistence write.
+  Future<void> recordGoalProgressBatch(
+    Iterable<({int surahId, int ayahNumber})> ayahs,
+  ) async {
+    var changed = false;
+    for (final item in ayahs) {
+      if (_applyGoalProgress(
+        surahId: item.surahId,
+        ayahNumber: item.ayahNumber,
+      )) {
+        changed = true;
+      }
+    }
+    if (changed) {
+      notifyListeners();
+      await _persistSmartGoals();
+    }
+  }
+
+  /// Returns goals that have at least one completed session or period.
+  List<SmartGoal> get completedGoalsForHistory => smartGoals
+      .where(
+        (g) =>
+            g.completedPeriods.isNotEmpty ||
+            g.lastCompletedKey != null ||
+            g.manuallyCompletedSessions.isNotEmpty,
+      )
+      .toList();
+
   Future<void> saveSmartGoal(SmartGoal goal) async {
     smartGoals.insert(0, goal);
     notifyListeners();
@@ -1132,26 +1162,55 @@ class AppState extends ChangeNotifier {
 
   Future<void> markGoalSessionCompleted(
     String goalId,
-    int sessionIndex,
-  ) async {
+    int sessionIndex, {
+    bool completesGoalForPeriod = false,
+    DateTime? now,
+  }) async {
     final idx = smartGoals.indexWhere((g) => g.id == goalId);
     if (idx < 0) return;
     final goal = smartGoals[idx];
+    final dt = now ?? DateTime.now();
     final nextManual = {...goal.manuallyCompletedSessions, sessionIndex};
-    smartGoals[idx] = goal.copyWith(manuallyCompletedSessions: nextManual);
+    if (completesGoalForPeriod) {
+      final periodKey = goal.currentPeriodKey(dt);
+      final updatedPeriods = [...goal.completedPeriods];
+      if (!updatedPeriods.contains(periodKey)) {
+        updatedPeriods.add(periodKey);
+      }
+      smartGoals[idx] = goal.copyWith(
+        manuallyCompletedSessions: nextManual,
+        lastCompletedKey: periodKey,
+        completedPeriods: updatedPeriods,
+      );
+    } else {
+      smartGoals[idx] = goal.copyWith(manuallyCompletedSessions: nextManual);
+    }
     notifyListeners();
     await _persistSmartGoals();
   }
 
   Future<void> unmarkGoalSessionCompleted(
     String goalId,
-    int sessionIndex,
-  ) async {
+    int sessionIndex, {
+    bool undoPeriodCompletion = false,
+    DateTime? now,
+  }) async {
     final idx = smartGoals.indexWhere((g) => g.id == goalId);
     if (idx < 0) return;
     final goal = smartGoals[idx];
+    final dt = now ?? DateTime.now();
     final nextManual = {...goal.manuallyCompletedSessions}..remove(sessionIndex);
-    smartGoals[idx] = goal.copyWith(manuallyCompletedSessions: nextManual);
+    if (undoPeriodCompletion) {
+      final periodKey = goal.currentPeriodKey(dt);
+      final updatedPeriods = [...goal.completedPeriods]..remove(periodKey);
+      smartGoals[idx] = goal.copyWith(
+        manuallyCompletedSessions: nextManual,
+        clearCompleted: goal.lastCompletedKey == periodKey,
+        completedPeriods: updatedPeriods,
+      );
+    } else {
+      smartGoals[idx] = goal.copyWith(manuallyCompletedSessions: nextManual);
+    }
     notifyListeners();
     await _persistSmartGoals();
   }

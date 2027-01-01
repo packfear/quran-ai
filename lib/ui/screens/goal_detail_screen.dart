@@ -5,6 +5,7 @@ import 'package:quran_ai/core/utils/goal_sessions_helper.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/add_goal_screen.dart';
+import 'package:quran_ai/ui/screens/goal_completions_screen.dart';
 import 'package:quran_ai/ui/screens/goal_sessions_screen.dart';
 import 'package:quran_ai/ui/screens/reader_screen.dart';
 
@@ -47,7 +48,18 @@ class GoalDetailScreen extends StatelessWidget {
   void _openAllSessions(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => GoalSessionsScreen(goalId: goalId),
+        builder: (_) => GoalSessionsScreen(
+          goalId: goalId,
+          onlyUpcoming: true,
+        ),
+      ),
+    );
+  }
+
+  void _openCompletions(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => GoalCompletionsScreen(goalId: goalId),
       ),
     );
   }
@@ -355,15 +367,22 @@ class GoalDetailScreen extends StatelessWidget {
                       ),
                       onDismissed: (_) async {
                         final completedIndex = nextSession.index;
+                        final remainingCount =
+                            sessions.where((s) => !s.isCompleted).length;
+                        final completesPeriod = remainingCount <= 1;
                         await state.markGoalSessionCompleted(
                           activeGoal.id,
                           completedIndex,
+                          completesGoalForPeriod: completesPeriod,
+                          now: now,
                         );
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              'تم إكمال الجلسة: ${nextSession.title}',
+                              completesPeriod
+                                  ? 'أتممت هدف: ${activeGoal.title}!'
+                                  : 'تم إكمال الجلسة: ${nextSession.title}',
                             ),
                             action: SnackBarAction(
                               label: 'تراجع',
@@ -371,6 +390,8 @@ class GoalDetailScreen extends StatelessWidget {
                                 state.unmarkGoalSessionCompleted(
                                   activeGoal.id,
                                   completedIndex,
+                                  undoPeriodCompletion: completesPeriod,
+                                  now: now,
                                 );
                               },
                             ),
@@ -406,7 +427,7 @@ class GoalDetailScreen extends StatelessWidget {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => _openAllSessions(context),
+                        onPressed: () => _openCompletions(context),
                         style: TextButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           minimumSize: Size.zero,

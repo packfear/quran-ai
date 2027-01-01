@@ -4,13 +4,19 @@ import 'package:quran_ai/core/theme/app_theme.dart';
 import 'package:quran_ai/core/utils/goal_sessions_helper.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/state/app_state.dart';
+import 'package:quran_ai/ui/screens/goal_completions_screen.dart';
 import 'package:quran_ai/ui/screens/reader_screen.dart';
 
-/// Full vertical timeline of all sessions for a SmartGoal ("جلسات").
+/// Full vertical timeline of sessions for a SmartGoal ("جلسات").
 class GoalSessionsScreen extends StatefulWidget {
   final String goalId;
+  final bool onlyUpcoming;
 
-  const GoalSessionsScreen({super.key, required this.goalId});
+  const GoalSessionsScreen({
+    super.key,
+    required this.goalId,
+    this.onlyUpcoming = true,
+  });
 
   @override
   State<GoalSessionsScreen> createState() => _GoalSessionsScreenState();
@@ -62,11 +68,14 @@ class _GoalSessionsScreenState extends State<GoalSessionsScreen> {
 
     final activeGoal = goal;
     final now = DateTime.now();
-    final sessions = GoalSessionsHelper.buildSessions(
+    final allSessions = GoalSessionsHelper.buildSessions(
       goal: activeGoal,
       repository: state.repository,
       now: now,
     );
+    final sessions = widget.onlyUpcoming
+        ? allSessions.where((s) => !s.isCompleted).toList()
+        : allSessions;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -83,7 +92,7 @@ class _GoalSessionsScreenState extends State<GoalSessionsScreen> {
                   ),
                   const Spacer(),
                   Text(
-                    'جلسات',
+                    widget.onlyUpcoming ? 'التالي' : 'جلسات',
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
@@ -94,7 +103,49 @@ class _GoalSessionsScreenState extends State<GoalSessionsScreen> {
               ),
             ),
             Expanded(
-              child: ListView.builder(
+              child: sessions.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 54,
+                              color: AppColors.mint,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'أتممت جميع الجلسات الحالية!',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton(
+                              onPressed: () {
+                                Navigator.of(context).pushReplacement(
+                                  MaterialPageRoute(
+                                    builder: (_) => GoalCompletionsScreen(
+                                      goalId: activeGoal.id,
+                                    ),
+                                  ),
+                                );
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.mint,
+                                foregroundColor: AppColors.background,
+                              ),
+                              child: const Text('عرض الختمات'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
                 itemCount: sessions.length,
                 itemBuilder: (context, idx) {
