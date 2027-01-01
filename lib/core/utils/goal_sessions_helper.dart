@@ -82,6 +82,16 @@ class GoalSessionsHelper {
     return name.replaceFirst(RegExp(r'^سورة\s+'), '').trim();
   }
 
+  /// Aligns [date] forward to the nearest Friday when [frequency] is `friday`.
+  static DateTime alignStartDateForFrequency(
+    DateTime date,
+    SmartGoalFrequency frequency,
+  ) {
+    if (frequency != SmartGoalFrequency.friday) return date;
+    final delta = (DateTime.friday - date.weekday + 7) % 7;
+    return delta == 0 ? date : date.add(Duration(days: delta));
+  }
+
   /// Builds real Quran sessions from [goal] and [repository].
   static List<GoalSessionItem> buildSessions({
     required SmartGoal goal,
@@ -89,7 +99,10 @@ class GoalSessionsHelper {
     required DateTime now,
     int maxSessions = 60,
   }) {
-    final startDate = goal.startDate ?? goal.createdAt;
+    final startDate = alignStartDateForFrequency(
+      goal.startDate ?? goal.createdAt,
+      goal.frequency,
+    );
     final stepDays = goal.frequency == SmartGoalFrequency.daily
         ? goal.intervalCount.clamp(1, 30)
         : 7 * goal.intervalCount.clamp(1, 30);

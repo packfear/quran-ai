@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/core/utils/goal_sessions_helper.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/state/app_state.dart';
 
@@ -1152,6 +1153,11 @@ class _AddGoalScreenState extends State<AddGoalScreen> {
                             _endAyah = kahf?.ayahs.length ?? 110;
                             _frequency = SmartGoalFrequency.friday;
                             _intervalCount = 1;
+                            _startDate =
+                                GoalSessionsHelper.alignStartDateForFrequency(
+                              _startDate,
+                              SmartGoalFrequency.friday,
+                            );
                           }),
                         ),
                         ActionChip(

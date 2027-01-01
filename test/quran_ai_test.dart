@@ -1654,6 +1654,105 @@ void main() {
         expect(progressValues.last, 1.0);
       },
     );
+
+    testWidgets(
+      'Friday Kahf goal created on Thursday aligns to Friday in helper, preview, and GoalDetailScreen',
+      (tester) async {
+        final thursday = DateTime(2026, 12, 31, 19, 1);
+        expect(thursday.weekday, DateTime.thursday);
+
+        final aligned = GoalSessionsHelper.alignStartDateForFrequency(
+          thursday,
+          SmartGoalFrequency.friday,
+        );
+        expect(aligned.weekday, DateTime.friday);
+        expect(aligned.year, 2027);
+        expect(aligned.month, 1);
+        expect(aligned.day, 1);
+
+        // Already Friday stays Friday
+        expect(
+          GoalSessionsHelper.alignStartDateForFrequency(
+            aligned,
+            SmartGoalFrequency.friday,
+          ),
+          aligned,
+        );
+
+        final preview = GoalPlanPreview.calculate(
+          rangeMode: GoalRangeMode.surah,
+          portionUnit: GoalPortionUnit.surah,
+          portionAmount: 1,
+          frequency: SmartGoalFrequency.friday,
+          intervalCount: 1,
+          startDate: thursday,
+          totalUnitsInRange: 110,
+        );
+        expect(preview.estimatedEndDate.weekday, DateTime.friday);
+        expect(preview.sessions.first.date.weekday, DateTime.friday);
+
+        SharedPreferences.setMockInitialValues({});
+        const kahfSurah = Surah(
+          id: 18,
+          name: 'سورة الكهف',
+          englishName: 'Al-Kahf',
+          revelationType: 'meccan',
+          startPage: 293,
+          ayahs: [
+            Ayah(
+              numberInSurah: 1,
+              globalNumber: 2141,
+              text: 'ٱلْحَمْدُ لِلَّهِ ٱلَّذِيٓ أَنزَلَ عَلَىٰ عَبْدِهِ ٱلْكِتَٰبَ',
+              juz: 15,
+              page: 293,
+            ),
+          ],
+        );
+        final repo = QuranRepository();
+        repo.loadFromMemory(surahs: const [kahfSurah], reciters: const []);
+
+        final appState = AppState(repository: repo);
+        await appState.initialize(skipAssetLoad: true);
+        appState.smartGoals.clear();
+        await appState.saveSmartGoal(
+          SmartGoal(
+            id: 'kahf-thursday-created',
+            title: 'سورة الكهف كل جمعة',
+            category: SmartGoalCategory.read,
+            frequency: SmartGoalFrequency.friday,
+            rangeMode: GoalRangeMode.surah,
+            portionUnit: GoalPortionUnit.surah,
+            portionAmount: 1,
+            targetSurahId: 18,
+            targetAyahCount: 110,
+            createdAt: thursday,
+          ),
+        );
+
+        final sessions = GoalSessionsHelper.buildSessions(
+          goal: appState.smartGoals.first,
+          repository: repo,
+          now: thursday,
+        );
+        expect(sessions.first.date.weekday, DateTime.friday);
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: appState,
+            child: const MaterialApp(
+              home: Directionality(
+                textDirection: TextDirection.rtl,
+                child: GoalDetailScreen(goalId: 'kahf-thursday-created'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('الجمعة 1 يناير'), findsWidgets);
+        expect(find.textContaining('الخميس 31 ديسمبر'), findsNothing);
+      },
+    );
   });
 }
 

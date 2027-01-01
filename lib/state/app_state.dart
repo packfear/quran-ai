@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:quran_ai/core/utils/goal_sessions_helper.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/data/repositories/quran_repository.dart';
 import 'package:quran_ai/data/services/app_update_service.dart';
@@ -285,8 +286,15 @@ class AppState extends ChangeNotifier {
           title: 'سورة الكهف كل جمعة',
           category: SmartGoalCategory.read,
           frequency: SmartGoalFrequency.friday,
+          rangeMode: GoalRangeMode.surah,
+          portionUnit: GoalPortionUnit.surah,
+          portionAmount: 1,
           targetSurahId: 18,
           targetAyahCount: 110,
+          startDate: GoalSessionsHelper.alignStartDateForFrequency(
+            DateTime.now(),
+            SmartGoalFrequency.friday,
+          ),
           createdAt: DateTime.now(),
         ),
         SmartGoal(

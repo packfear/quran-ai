@@ -551,9 +551,15 @@ class GoalPlanPreview {
       totalInSelectedUnit = 604.0 / portionUnit.approxPagesPerUnit;
     }
 
+    final effectiveStartDate = frequency == SmartGoalFrequency.friday
+        ? startDate.add(
+            Duration(days: (DateTime.friday - startDate.weekday + 7) % 7),
+          )
+        : startDate;
     final totalSessions = (totalInSelectedUnit / safeAmount).ceil().clamp(1, 3650);
     final totalDays = (totalSessions * stepDays).clamp(1, 36500);
-    final endDate = startDate.add(Duration(days: (totalSessions - 1) * stepDays));
+    final endDate =
+        effectiveStartDate.add(Duration(days: (totalSessions - 1) * stepDays));
 
     final freqUnitLabel = switch (frequency) {
       SmartGoalFrequency.daily =>
@@ -570,7 +576,7 @@ class GoalPlanPreview {
     final previewCount = totalSessions.clamp(0, sessionPreviewLimit);
     final sessions = <GoalPlanSession>[];
     for (var i = 0; i < previewCount; i++) {
-      final sessionDate = startDate.add(Duration(days: i * stepDays));
+      final sessionDate = effectiveStartDate.add(Duration(days: i * stepDays));
       String desc;
       if (rangeMode == GoalRangeMode.pageRange &&
           startPage != null &&

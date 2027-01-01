@@ -85,10 +85,35 @@ class GoalDetailScreen extends StatelessWidget {
           )
         : null;
 
-    final startDate = activeGoal.startDate ?? activeGoal.createdAt;
+    final startDate = GoalSessionsHelper.alignStartDateForFrequency(
+      activeGoal.startDate ?? activeGoal.createdAt,
+      activeGoal.frequency,
+    );
     final surah = activeGoal.targetSurahId != null
         ? state.repository.getSurah(activeGoal.targetSurahId!)
         : null;
+    int? totalUnitsInRange;
+    if (activeGoal.rangeMode == GoalRangeMode.surah && surah != null) {
+      totalUnitsInRange = surah.ayahs.length;
+    } else if (activeGoal.rangeMode == GoalRangeMode.ayahRange &&
+        activeGoal.startAyah != null &&
+        activeGoal.endAyah != null &&
+        activeGoal.endAyah! >= activeGoal.startAyah!) {
+      totalUnitsInRange = activeGoal.endAyah! - activeGoal.startAyah! + 1;
+    } else if (activeGoal.rangeMode == GoalRangeMode.juz &&
+        activeGoal.targetJuz != null) {
+      var count = 0;
+      for (final s in state.repository.surahs) {
+        for (final a in s.ayahs) {
+          if (a.juz == activeGoal.targetJuz) count++;
+        }
+      }
+      totalUnitsInRange = count > 0 ? count : null;
+    } else if (activeGoal.targetSurahId == 18 &&
+        activeGoal.frequency == SmartGoalFrequency.friday) {
+      // Legacy default Kahf goal saved before rangeMode was persisted as surah.
+      totalUnitsInRange = surah?.ayahs.length ?? activeGoal.targetAyahCount;
+    }
     final preview = GoalPlanPreview.calculate(
       rangeMode: activeGoal.rangeMode,
       portionUnit: activeGoal.portionUnit,
@@ -96,6 +121,7 @@ class GoalDetailScreen extends StatelessWidget {
       frequency: activeGoal.frequency,
       intervalCount: activeGoal.intervalCount,
       startDate: startDate,
+      totalUnitsInRange: totalUnitsInRange,
       startPage: activeGoal.startPage,
       endPage: activeGoal.endPage,
       startAyah: activeGoal.startAyah,
