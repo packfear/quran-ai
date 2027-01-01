@@ -1897,11 +1897,89 @@ void main() {
         expect(find.text('سورة الكهف كل جمعة'), findsOneWidget);
       },
     );
+
+    test(
+      'AppUpdateService.deleteDownloadedUpdateFiles removes both .part and .apk files',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('quran_del_');
+        addTearDown(() async {
+          if (await tempDir.exists()) await tempDir.delete(recursive: true);
+        });
+        const info = AppUpdateInfo(
+          tagName: 'v1.0.99+100',
+          latestVersion: '1.0.99',
+          latestBuildNumber: 100,
+          downloadUrl: 'https://example.com/quran-ai-release.apk',
+          releaseNotes: 'Delete test',
+          assetSizeBytes: 20,
+        );
+        final apkFile =
+            File('${tempDir.path}/quran_ai_update_v1.0.99_100.apk');
+        final partFile = File('${apkFile.path}.part');
+        await apkFile.writeAsString('apk');
+        await partFile.writeAsString('part');
+
+        final service = AppUpdateService();
+        await service.deleteDownloadedUpdateFiles(
+          info,
+          overrideTempDir: tempDir,
+        );
+        expect(await apkFile.exists(), isFalse);
+        expect(await partFile.exists(), isFalse);
+      },
+    );
+
+    testWidgets(
+      'Update dialog shows Delete & Restart button when partial download exists and restarts download',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final fakeUpdate = _FakeUpdateService();
+        final appState = AppState(
+          repository: QuranRepository(),
+          updateService: fakeUpdate,
+        );
+        await appState.initialize(skipAssetLoad: true);
+        appState.availableUpdate = const AppUpdateInfo(
+          tagName: 'v1.9.9+99',
+          latestVersion: '1.9.9',
+          latestBuildNumber: 99,
+          downloadUrl: 'https://example.com/quran-ai-release.apk',
+          releaseNotes: 'Partial resume test',
+          assetSizeBytes: 100 * 1024 * 1024,
+        );
+        appState.updateReceivedBytes = 42 * 1024 * 1024;
+        appState.updateTotalBytes = 100 * 1024 * 1024;
+        appState.updateDownloadProgress = 0.42;
+
+        await tester.pumpWidget(QuranAiApp(appState: appState, showSplash: false));
+        await tester.pumpAndSettle();
+
+        expect(find.text('استكمال التحميل'), findsOneWidget);
+        expect(find.text('حذف والبدء من جديد'), findsOneWidget);
+        expect(find.textContaining('42%'), findsOneWidget);
+
+        await tester.tap(find.text('حذف والبدء من جديد'));
+        await tester.pumpAndSettle();
+
+        expect(fakeUpdate.deletedFiles, isTrue);
+        expect(fakeUpdate.downloadStarted, isTrue);
+        expect(appState.updateReceivedBytes, 0);
+      },
+    );
   });
 }
 
 class _FakeUpdateService extends AppUpdateService {
   bool downloadStarted = false;
+  bool deletedFiles = false;
+
+  @override
+  Future<void> deleteDownloadedUpdateFiles(
+    AppUpdateInfo info, {
+    Directory? overrideTempDir,
+  }) async {
+    deletedFiles = true;
+  }
 
   @override
   Future<String> downloadAndInstallUpdate(

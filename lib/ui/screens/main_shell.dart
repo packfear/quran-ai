@@ -106,6 +106,28 @@ class _MainShellState extends State<MainShell> {
                     style: TextStyle(fontSize: 12, color: AppColors.mint),
                   ),
                 ],
+                if (watched.hasPartialUpdateDownload &&
+                    !watched.isDownloadingUpdate) ...[
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (_) {
+                      final pct = (watched.updateDownloadProgress * 100).round();
+                      final recMb = (watched.updateReceivedBytes / (1024 * 1024))
+                          .toStringAsFixed(1);
+                      final totMb = watched.updateTotalBytes > 0
+                          ? ' / ${(watched.updateTotalBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+                          : ' MB';
+                      return Text(
+                        'يوجد تحميل غير مكتمل: $pct% ($recMb$totMb)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.gold,
+                        ),
+                      );
+                    },
+                  ),
+                ],
                 if (watched.updateError != null) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -116,6 +138,28 @@ class _MainShellState extends State<MainShell> {
               ],
             ),
             actions: [
+              if (watched.hasPartialUpdateDownload &&
+                  !watched.isDownloadingUpdate)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    state.restartUpdateDownload();
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'تم حذف التحميل الجزئي وبدأ التحميل من جديد.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: const Text('حذف والبدء من جديد'),
+                ),
               TextButton(
                 onPressed: watched.isDownloadingUpdate
                     ? null
@@ -393,6 +437,22 @@ class _UpdateStatusBanner extends StatelessWidget {
                     foregroundColor: AppColors.mint,
                   ),
                   child: const Text('تثبيت الآن'),
+                ),
+              if (showError && state.hasPartialUpdateDownload)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'حذف والبدء من جديد',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 30,
+                    minHeight: 30,
+                  ),
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 19,
+                    color: AppColors.error,
+                  ),
+                  onPressed: () => state.restartUpdateDownload(),
                 ),
               if (showError)
                 TextButton(

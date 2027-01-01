@@ -1433,6 +1433,29 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Cancels any active download, deletes partial/cached files for the current
+  /// update, resets progress to 0, and restarts downloading from scratch.
+  Future<void> restartUpdateDownload() async {
+    final update = availableUpdate;
+    if (update == null) return;
+
+    if (_backgroundUpdateEnabled && UpdateBackgroundService.isSupported) {
+      await UpdateBackgroundService.cancelDownload();
+    }
+    isDownloadingUpdate = false;
+    updateError = null;
+    updateReceivedBytes = 0;
+    updateDownloadProgress = 0.0;
+    downloadedUpdateApkPath = null;
+    notifyListeners();
+
+    try {
+      await updateService.deleteDownloadedUpdateFiles(update);
+    } catch (_) {}
+
+    await downloadAndInstallUpdate();
+  }
+
   Future<void> retryInstallDownloadedUpdate() async {
     final path = downloadedUpdateApkPath;
     if (path == null) {

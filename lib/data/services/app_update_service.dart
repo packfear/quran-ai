@@ -263,6 +263,22 @@ class AppUpdateService {
     return len;
   }
 
+  /// Deletes both the partial `.part` file and any cached `.apk` for [info].
+  Future<void> deleteDownloadedUpdateFiles(
+    AppUpdateInfo info, {
+    Directory? overrideTempDir,
+  }) async {
+    final dir = overrideTempDir ?? await getTemporaryDirectory();
+    final apkFile = File('${dir.path}/${_safeFileNameForTag(info.tagName)}');
+    final partFile = File('${apkFile.path}.part');
+    if (await partFile.exists()) {
+      await partFile.delete();
+    }
+    if (await apkFile.exists()) {
+      await apkFile.delete();
+    }
+  }
+
   Future<File?> getCachedApkIfValid(AppUpdateInfo info) async {
     final file = await _apkFileForUpdate(info);
     if (!await file.exists()) return null;
