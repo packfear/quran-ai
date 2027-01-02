@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:quran_ai/core/theme/app_theme.dart';
+import 'package:quran_ai/core/utils/goal_sessions_helper.dart';
 import 'package:quran_ai/data/models/quran_models.dart';
 import 'package:quran_ai/state/app_state.dart';
 import 'package:quran_ai/ui/screens/goal_completions_screen.dart';
@@ -552,9 +553,32 @@ class _HomeGoalTrackingCard extends StatelessWidget {
     final now = DateTime.now();
     final completed = state.completedGoalsCount(now);
     final total = state.smartGoals.length;
-    final progress = state.overallGoalsProgress(now);
     final activeGoals =
         state.smartGoals.where((g) => !g.isCompletedForPeriod(now)).toList();
+
+    final sessionByGoalId = <String, GoalSessionItem?>{};
+    var progressSum = 0.0;
+    for (final g in state.smartGoals) {
+      if (g.isCompletedForPeriod(now)) {
+        progressSum += 1.0;
+      } else {
+        final sessions = GoalSessionsHelper.buildSessions(
+          goal: g,
+          repository: state.repository,
+          now: now,
+        );
+        final current = sessions.isNotEmpty
+            ? sessions.firstWhere(
+                (s) => s.isCurrent,
+                orElse: () => sessions.first,
+              )
+            : null;
+        sessionByGoalId[g.id] = current;
+        progressSum += current?.progress ?? g.progressRatio(now);
+      }
+    }
+    final progress = total > 0 ? (progressSum / total).clamp(0.0, 1.0) : 0.0;
+    final overallPercent = (progress * 100).round();
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -595,7 +619,7 @@ class _HomeGoalTrackingCard extends StatelessWidget {
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 child: Text(
-                  '$completed/$total مكتمل',
+                  '$completed/$total مكتمل • $overallPercent%',
                   style: TextStyle(
                     color: AppColors.mint,
                     fontWeight: FontWeight.w700,
@@ -658,7 +682,11 @@ class _HomeGoalTrackingCard extends StatelessWidget {
           ] else
             for (final goal in activeGoals) ...[
               const SizedBox(height: 10),
-              _HomeGoalRow(goal: goal, now: now),
+              _HomeGoalRow(
+                goal: goal,
+                currentSession: sessionByGoalId[goal.id],
+                now: now,
+              ),
             ],
         ],
       ),
@@ -668,18 +696,26 @@ class _HomeGoalTrackingCard extends StatelessWidget {
 
 class _HomeGoalRow extends StatelessWidget {
   final SmartGoal goal;
+  final GoalSessionItem? currentSession;
   final DateTime now;
 
   const _HomeGoalRow({
     required this.goal,
+    required this.currentSession,
     required this.now,
   });
 
   @override
   Widget build(BuildContext context) {
     final done = goal.isCompletedForPeriod(now);
-    final goalProgress = goal.progressRatio(now);
-    final currentAyahs = goal.currentProgressCount(now);
+    final session = currentSession;
+    final goalProgress =
+        session != null ? session.progress : goal.progressRatio(now);
+    final currentAyahs =
+        session != null ? session.completedCount : goal.currentProgressCount(now);
+    final totalAyahs =
+        session != null ? session.totalCount : goal.targetAyahCount;
+    final percent = (goalProgress * 100).round();
 
     return Material(
       color: AppColors.surfaceElevated,
@@ -711,7 +747,7 @@ class _HomeGoalRow extends StatelessWidget {
                     child: Text(
                       done
                           ? goal.title
-                          : '${goal.title} ($currentAyahs/${goal.targetAyahCount} آية)',
+                          : '${goal.title} ($currentAyahs/$totalAyahs آية • $percent%)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

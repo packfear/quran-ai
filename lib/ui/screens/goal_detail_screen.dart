@@ -377,8 +377,13 @@ class GoalDetailScreen extends StatelessWidget {
                           now: now,
                         );
                         if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        final messenger = ScaffoldMessenger.of(context);
+                        messenger.hideCurrentSnackBar();
+                        messenger.showSnackBar(
                           SnackBar(
+                            duration: const Duration(seconds: 3),
+                            behavior: SnackBarBehavior.floating,
+                            persist: false,
                             content: Text(
                               completesPeriod
                                   ? 'أتممت هدف: ${activeGoal.title}!'

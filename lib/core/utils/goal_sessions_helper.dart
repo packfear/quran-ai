@@ -206,6 +206,9 @@ class GoalSessionsHelper {
 
     final rawItems = <GoalSessionItem>[];
     var currentIndex = -1;
+    final resume = goal.resumePosition(now);
+    final resumeKey =
+        resume != null ? '${resume.surahId}:${resume.ayahNumber}' : null;
 
     for (var i = 0; i < chunks.length; i++) {
       final chunk = chunks[i];
@@ -236,6 +239,11 @@ class GoalSessionsHelper {
       final autoDone = keys.isNotEmpty && readCount >= keys.length;
       final isDone = manualDone || autoDone;
 
+      final resumeIdx = resumeKey != null ? keys.indexOf(resumeKey) : -1;
+      final progressByResume = (!isDone && resumeIdx >= 0) ? (resumeIdx + 1) : 0;
+      final effectiveReadCount =
+          readCount > progressByResume ? readCount : progressByResume;
+
       if (!isDone && currentIndex == -1) {
         currentIndex = i;
       }
@@ -253,7 +261,9 @@ class GoalSessionsHelper {
           startAyahSnippet: snippetForAyah(first.ayah.text),
           endAyahSnippet: snippetForAyah(last.ayah.text, fromEnd: true),
           ayahKeys: keys,
-          completedCount: isDone ? keys.length : readCount,
+          completedCount: isDone
+              ? keys.length
+              : effectiveReadCount.clamp(0, keys.length),
           totalCount: keys.length,
           isCompleted: isDone,
           isCurrent: false,

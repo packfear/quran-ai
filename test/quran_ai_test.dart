@@ -1966,6 +1966,154 @@ void main() {
         expect(appState.updateReceivedBytes, 0);
       },
     );
+
+    testWidgets(
+      'Session progress reflects resume position (49..93 at 77 = 29/45 = 64%) on both GoalDetailScreen and HomeScreen',
+      (tester) async {
+        final ayahs = List.generate(
+          45,
+          (i) => Ayah(
+            numberInSurah: 49 + i,
+            globalNumber: 56 + i,
+            text: 'آية ${49 + i}',
+            juz: 1,
+            page: 8 + (i ~/ 7),
+          ),
+        );
+        final surah = Surah(
+          id: 2,
+          name: 'سورة البقرة',
+          englishName: 'Al-Baqarah',
+          revelationType: 'medinan',
+          startPage: 2,
+          ayahs: ayahs,
+        );
+        final repo = QuranRepository();
+        repo.loadFromMemory(surahs: [surah], reciters: const []);
+
+        SharedPreferences.setMockInitialValues({});
+        final appState = AppState(repository: repo);
+        await appState.initialize(skipAssetLoad: true);
+        appState.smartGoals.clear();
+
+        final now = DateTime.now();
+        final periodKey = SmartGoal.periodKeyFor(SmartGoalFrequency.daily, now);
+        await appState.saveSmartGoal(
+          SmartGoal(
+            id: 'goal-baqarah',
+            title: 'قراءة القرآن الكريم',
+            category: SmartGoalCategory.read,
+            frequency: SmartGoalFrequency.daily,
+            rangeMode: GoalRangeMode.ayahRange,
+            targetSurahId: 2,
+            startAyah: 49,
+            endAyah: 93,
+            portionUnit: GoalPortionUnit.ayah,
+            portionAmount: 45,
+            targetAyahCount: 45,
+            lastSurahId: 2,
+            lastAyahNumber: 77,
+            completedAyahKeys: const {'2:49', '2:56', '2:63', '2:70', '2:77'},
+            progressPeriodKey: periodKey,
+            createdAt: now,
+          ),
+        );
+
+        final sessions = GoalSessionsHelper.buildSessions(
+          goal: appState.smartGoals.first,
+          repository: repo,
+          now: now,
+        );
+        expect(sessions.first.totalCount, 45);
+        expect(sessions.first.completedCount, 29);
+        expect(sessions.first.progress, closeTo(29 / 45, 0.001));
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: appState,
+            child: MaterialApp(
+              home: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Scaffold(
+                  body: HomeScreen(onNavigateTab: (_) {}),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('29/45 آية • 64%'), findsOneWidget);
+        expect(find.textContaining('0/1 مكتمل • 64%'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'GoalDetailScreen swipe-left completion SnackBar auto-dismisses after 3 seconds',
+      (tester) async {
+        const surah = Surah(
+          id: 1,
+          name: 'سورة الفاتحة',
+          englishName: 'Al-Fatihah',
+          revelationType: 'meccan',
+          startPage: 1,
+          ayahs: [
+            Ayah(
+              numberInSurah: 1,
+              globalNumber: 1,
+              text: 'بِسْمِ اللَّهِ',
+              juz: 1,
+              page: 1,
+            ),
+          ],
+        );
+        final repo = QuranRepository();
+        repo.loadFromMemory(surahs: const [surah], reciters: const []);
+        SharedPreferences.setMockInitialValues({});
+        final appState = AppState(repository: repo);
+        await appState.initialize(skipAssetLoad: true);
+        appState.smartGoals.clear();
+        await appState.saveSmartGoal(
+          SmartGoal(
+            id: 'goal-snack',
+            title: 'ورد الفاتحة',
+            category: SmartGoalCategory.read,
+            frequency: SmartGoalFrequency.daily,
+            rangeMode: GoalRangeMode.surah,
+            targetSurahId: 1,
+            portionUnit: GoalPortionUnit.surah,
+            portionAmount: 1,
+            targetAyahCount: 1,
+            createdAt: DateTime.now(),
+          ),
+        );
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: appState,
+            child: const MaterialApp(
+              home: Directionality(
+                textDirection: TextDirection.rtl,
+                child: GoalDetailScreen(goalId: 'goal-snack'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final dismissible = find.byType(Dismissible);
+        await tester.ensureVisible(dismissible);
+        await tester.pumpAndSettle();
+        await tester.drag(dismissible, const Offset(500, 0));
+        await tester.pumpAndSettle();
+        expect(appState.smartGoals.first.manuallyCompletedSessions, isNotEmpty);
+        expect(find.byType(SnackBar), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(find.byType(SnackBar), findsNothing);
+      },
+    );
   });
 }
 
